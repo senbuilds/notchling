@@ -7,7 +7,8 @@
 A notch status indicator for Claude Code and Codex on macOS.
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white)](#install)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-000000?style=flat-square)](#install)
+[![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-000000?style=flat-square)](#install)
+[![Notarized](https://img.shields.io/badge/notarized-by%20Apple-000000?style=flat-square)](#install)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-D97757?style=flat-square)](#install)
 [![Codex](https://img.shields.io/badge/Codex%20CLI-supported-10A37F?style=flat-square)](#install)
@@ -74,28 +75,42 @@ On a display without a notch, it shows as a small pill in the menu bar.
 
 ## Install
 
-You need:
+You need macOS 14 or later (a notch is optional) and [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex CLI](https://github.com/openai/codex) 0.152+, or both. Paste this into Terminal:
 
-- macOS 14 or later on Apple Silicon (a notch is optional)
-- Xcode Command Line Tools (`xcode-select --install`) and `jq` (`brew install jq`)
-- [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex CLI](https://github.com/openai/codex) 0.152+, or both
+```sh
+curl -fsSL https://raw.githubusercontent.com/senbuilds/notchling/main/get.sh | bash
+```
+
+This downloads the latest release from GitHub. The app is signed and notarized by Apple, so macOS opens it without warnings, and you don't need Xcode or anything else. On macOS 14 it also fetches `jq`, which newer macOS versions include.
+
+<details>
+<summary>Build from source instead</summary>
+
+This needs Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/senbuilds/notchling.git
 cd notchling
 ./install.sh
 ```
+</details>
 
-`install.sh` builds the app, copies it to `/Applications`, adds a LaunchAgent so it starts at login, and registers the hooks:
+The installer copies the app to `/Applications`, adds a LaunchAgent so it starts at login, and registers the hooks:
 
 | Agent | File | Notes |
 |---|---|---|
 | Claude Code | `~/.claude/settings.json` | Takes effect immediately. If you already have a statusline, it keeps working; Notchling only reads the usage numbers it receives. |
 | Codex | `~/.codex/hooks.json` | Only if `~/.codex` exists. Codex runs hooks only after you trust them: run `/hooks` in Codex once and approve the entry. |
 
-To update, pull and run `./install.sh` again. It replaces its own hook entries and never adds duplicates. Use `--no-codex` to leave Codex alone.
+To update, run the same command again (or `git pull && ./install.sh` if you built from source). It replaces its own hook entries and never adds duplicates. To leave Codex alone, add `--no-codex`: `… | bash -s -- --no-codex`.
 
-To remove it, run `./uninstall.sh`. It also puts your old statusline back. Add `--purge` to delete the settings file as well.
+To remove it, run `uninstall.sh` from the source folder, or this:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/senbuilds/notchling/main/uninstall.sh | bash
+```
+
+It also puts your old statusline back. Add `--purge` to delete the settings file as well.
 
 ## States
 
@@ -204,6 +219,7 @@ Check whether it's running with `pgrep -x Notchling`. If it isn't, look at `log 
 swift build          # Swift 6 with strict concurrency; Command Line Tools are enough
 ./install.sh         # build, install, restart
 CLAUDE_CONFIG_DIR=/tmp/cc ./install.sh   # try it against a throwaway Claude config
+scripts/release.sh --publish             # signed + notarized universal build → GitHub release (needs Xcode)
 ```
 
 The GIFs in this README aren't screen recordings. [`docs/demo`](docs/demo) has an HTML copy of the UI that uses the same shapes, spring constants and colors as the Swift code. It runs on a virtual clock and is captured frame by frame:

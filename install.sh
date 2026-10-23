@@ -27,20 +27,28 @@ for a in "$@"; do
   esac
 done
 
+# get.sh drops a jq here on macOS 14, which doesn't ship one
+export PATH="$PATH:$HOME/.config/notchling/bin"
 command -v jq >/dev/null || { echo "✗ jq is required (brew install jq)"; exit 1; }
-command -v swift >/dev/null || { echo "✗ Swift toolchain missing (xcode-select --install)"; exit 1; }
 
-echo "▸ Building…"
-swift build -c release 2>&1 | grep -E "error:|Build complete" || true
-BIN="$(swift build -c release --show-bin-path)/$APP_NAME"
-[ -x "$BIN" ] || { echo "✗ build failed"; exit 1; }
+if [ -d "$APP_NAME.app" ]; then
+  # Release package: the app next to this script is already signed and notarized.
+  APP="$APP_NAME.app"
+  echo "▸ Using the prebuilt $APP"
+else
+  command -v swift >/dev/null || { echo "✗ Swift toolchain missing (xcode-select --install)"; exit 1; }
+  echo "▸ Building…"
+  swift build -c release 2>&1 | grep -E "error:|Build complete" || true
+  BIN="$(swift build -c release --show-bin-path)/$APP_NAME"
+  [ -x "$BIN" ] || { echo "✗ build failed"; exit 1; }
 
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
-cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp hooks/hook.sh "$APP/Contents/Resources/hook.sh"
-codesign --force -s - "$APP"
+  rm -rf "$APP"
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+  cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
+  cp Resources/Info.plist "$APP/Contents/Info.plist"
+  cp hooks/hook.sh "$APP/Contents/Resources/hook.sh"
+  codesign --force -s - "$APP"
+fi
 
 echo "▸ Installing to /Applications…"
 rm -rf "/Applications/$APP_NAME.app"

@@ -9,3 +9,6 @@ build/
 docs/demo/symbols/
 docs/demo/stills/
 docs/demo/node_modules
+
+# release packages (scripts/release.sh)
+dist/

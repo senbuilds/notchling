@@ -7,7 +7,8 @@
 在 macOS 刘海里显示 Claude Code 和 Codex 的工作状态。
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white)](#安装)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-原生-000000?style=flat-square)](#安装)
+[![Universal](https://img.shields.io/badge/Apple%20芯片%20%2B%20Intel-通用-000000?style=flat-square)](#安装)
+[![Notarized](https://img.shields.io/badge/苹果公证-已通过-000000?style=flat-square)](#安装)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-支持-D97757?style=flat-square)](#安装)
 [![Codex](https://img.shields.io/badge/Codex%20CLI-支持-10A37F?style=flat-square)](#安装)
@@ -74,28 +75,42 @@
 
 ## 安装
 
-需要：
+需要 macOS 14 或更新版本（有没有刘海都行），并且装了 [Claude Code](https://docs.claude.com/en/docs/claude-code)、[Codex CLI](https://github.com/openai/codex) 0.152 以上，或者两个都装。在「终端」里粘贴这一行：
 
-- macOS 14 或更新版本，Apple Silicon（有没有刘海都行）
-- Xcode 命令行工具（`xcode-select --install`）和 `jq`（`brew install jq`）
-- [Claude Code](https://docs.claude.com/en/docs/claude-code)、[Codex CLI](https://github.com/openai/codex) 0.152 以上，或者两个都装
+```sh
+curl -fsSL https://raw.githubusercontent.com/senbuilds/notchling/main/get.sh | bash
+```
+
+它会从 GitHub 下载最新版本。App 已经签名并通过苹果公证，打开时不会弹警告，也不需要装 Xcode 或其他工具。如果是 macOS 14，它还会顺便下载 `jq`（更新的系统自带）。
+
+<details>
+<summary>想自己从源码编译</summary>
+
+需要先装 Xcode 命令行工具（`xcode-select --install`）。
 
 ```sh
 git clone https://github.com/senbuilds/notchling.git
 cd notchling
 ./install.sh
 ```
+</details>
 
-`install.sh` 会编译 App，复制到 `/Applications`，加一个 LaunchAgent 让它开机启动，再把 hook 登记进去：
+安装时会把 App 复制到 `/Applications`，加一个 LaunchAgent 让它开机启动，再把 hook 登记进去：
 
 | Agent | 文件 | 说明 |
 |---|---|---|
 | Claude Code | `~/.claude/settings.json` | 装完马上生效。如果你已经配了 statusline，它照常运行，Notchling 只读取其中的用量数据。 |
 | Codex | `~/.codex/hooks.json` | 只在 `~/.codex` 存在时写入。Codex 只运行你信任过的 hook，需要在 Codex 里运行一次 `/hooks`，批准这一项。 |
 
-更新时拉取最新代码，再跑一次 `./install.sh`。它只替换自己的 hook 条目，不会重复添加。加 `--no-codex` 可以跳过 Codex。
+更新时再运行一次同样的命令就行（从源码编译的话，就 `git pull && ./install.sh`）。它只替换自己的 hook 条目，不会重复添加。不想接 Codex 的话，加上 `--no-codex`：`… | bash -s -- --no-codex`。
 
-卸载运行 `./uninstall.sh`，原来的 statusline 也会恢复。加 `--purge` 会连配置文件一起删除。
+卸载可以在源码目录里运行 `uninstall.sh`，或者运行：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/senbuilds/notchling/main/uninstall.sh | bash
+```
+
+原来的 statusline 也会恢复。加 `--purge` 会连配置文件一起删除。
 
 ## 状态
 
@@ -204,6 +219,7 @@ Codex 只运行你信任过的 hook。在 Codex 里运行 `/hooks`，批准 Notc
 swift build          # Swift 6，开了严格并发检查；装命令行工具就够了
 ./install.sh         # 编译、安装、重启
 CLAUDE_CONFIG_DIR=/tmp/cc ./install.sh   # 用一份临时的 Claude 配置试装
+scripts/release.sh --publish             # 签名、公证的通用版本 → GitHub Release（需要 Xcode）
 ```
 
 这里的 GIF 不是录屏。[`docs/demo`](docs/demo) 里有一份用网页还原的界面，形状、弹簧参数和配色都和 Swift 代码一致。它用虚拟时钟驱动，逐帧截图后合成 GIF：

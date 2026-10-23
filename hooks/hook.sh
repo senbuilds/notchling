@@ -25,6 +25,7 @@
 # never call jq at all. Always exit 0: a broken indicator must not stop work.
 
 set -u
+PATH="$PATH:$HOME/.config/notchling/bin"   # get.sh puts a jq here on macOS 14
 AGENT="${1:-claude}"
 ARG_EVENT="${2:-}"
 DIR="${NOTCHLING_STATE_DIR:-$HOME/.config/notchling/sessions}"
