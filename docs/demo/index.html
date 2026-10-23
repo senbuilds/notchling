@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notchling demo</title>
+<!--
+  A faithful web re-creation of Notchling, used to record the README GIFs.
+  Geometry, springs, colours and type sizes are ported from Sources/*.swift.
+
+    open docs/demo/index.html?scene=hero          live preview (loops)
+    node docs/demo/record.mjs                     renders every scene to docs/media/*.gif
+
+  Scenes: hero · states · approve · question · sessions · ambient · pill
+  Params: lang=en|zh  record=1 (frozen clock, driven by window.demo.step)
+-->
+<style>
+  :root { --sys: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+          --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #0b0d12; overflow: hidden; }
+  body { font-family: var(--sys); -webkit-font-smoothing: antialiased; }
+
+  #viewport { position: relative; overflow: hidden; }
+  #screen { position: absolute; left: 0; top: 0; width: 1512px; height: 982px; transform-origin: 0 0; overflow: hidden; }
+
+  /* wallpaper: deep blue/violet, soft enough to survive the GIF palette */
+  #wall { position: absolute; inset: 0;
+    background:
+      radial-gradient(60% 55% at 22% 18%, #3f6fd8 0%, rgba(63,111,216,0) 70%),
+      radial-gradient(55% 60% at 82% 12%, #7b4fd6 0%, rgba(123,79,214,0) 70%),
+      radial-gradient(70% 70% at 60% 85%, #1d2f6b 0%, rgba(29,47,107,0) 75%),
+      linear-gradient(180deg, #2b4fa8 0%, #1a2a62 55%, #121a3c 100%); }
+  #screen.night #wall { background:
+      radial-gradient(60% 55% at 25% 20%, #1e2b52 0%, rgba(30,43,82,0) 70%),
+      radial-gradient(50% 60% at 80% 10%, #2a1f4d 0%, rgba(42,31,77,0) 70%),
+      linear-gradient(180deg, #121828 0%, #0c1020 100%); }
+  #screen.light #wall { background:
+      radial-gradient(60% 55% at 25% 15%, #9cc6ff 0%, rgba(156,198,255,0) 70%),
+      radial-gradient(55% 60% at 80% 10%, #c8b6ff 0%, rgba(200,182,255,0) 70%),
+      linear-gradient(180deg, #8fb4f0 0%, #6f8fd8 60%, #5a72c4 100%); }
+
+  /* menu bar */
+  #menubar { position: absolute; left: 0; top: 0; right: 0; height: 32px; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 14px 0 18px; color: #fff; font-size: 13px;
+    background: rgba(20, 24, 40, .18); }
+  #menubar .l, #menubar .r { display: flex; align-items: center; gap: 19px; }
+  #menubar .r { gap: 16px; }
+  #menubar b { font-weight: 700; }
+  .sym { display: inline-block; background: currentColor; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; }
+
+  /* terminal */
+  #term { position: absolute; border-radius: 12px; overflow: hidden; background: rgba(22, 23, 30, .97);
+    box-shadow: 0 30px 80px rgba(0,0,0,.45), 0 0 0 .5px rgba(255,255,255,.14) inset; }
+  #term .bar { height: 30px; display: flex; align-items: center; padding: 0 12px; gap: 8px; position: relative; }
+  #term .bar i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  #term .bar span { position: absolute; left: 0; right: 0; text-align: center; font-size: 12px; color: rgba(255,255,255,.5); font-weight: 600; }
+  #term pre { font-family: var(--mono); font-size: 12.5px; line-height: 1.62; color: #d8dbe6; padding: 8px 18px 18px; white-space: pre-wrap; }
+  #term .dim { color: #7c8193; } #term .g { color: #6fd58a; } #term .y { color: #f2c94c; } #term .o { color: #f0a35b; }
+  #term .b { color: #79b8ff; } #term .p { color: #c792ea; } #term .c { color: #6fd0e6; } #term .w { color: #fff; font-weight: 600; }
+  #term .caret { display: inline-block; width: 7px; height: 15px; background: #d8dbe6; vertical-align: -3px; }
+
+  /* island */
+  #island { position: absolute; left: 0; top: 0; width: 1512px; height: 700px; pointer-events: none; }
+  #island svg { position: absolute; left: 0; top: 0; overflow: visible; }
+  .glow { position: absolute; border-radius: 50%; pointer-events: none; }
+  #icon { position: absolute; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; }
+  #icon img { will-change: transform, opacity; }
+  #timer { position: absolute; height: 14px; text-align: center; color: rgba(255,255,255,.75);
+    font: 600 11px/14px var(--sys); font-variant-numeric: tabular-nums; }
+  #card { position: absolute; width: 392px; color: #fff; }
+
+  /* card typography (Card.swift: S) */
+  .ink92 { color: rgba(255,255,255,.92); } .ink45 { color: rgba(255,255,255,.45); }
+  .title { font: 600 12px/15px var(--sys); }
+  .body { font: 400 11.5px/15px var(--sys); }
+  .small { font: 500 10.5px/13px var(--sys); }
+  .mono { font: 400 11px/14px var(--mono); }
+  .digits { font: 500 11px/14px var(--sys); font-variant-numeric: tabular-nums; }
+  .vstack { display: flex; flex-direction: column; }
+  .hstack { display: flex; align-items: center; }
+  .spacer { flex: 1; }
+  .ellip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .pill { height: 26px; padding: 0 13px; border-radius: 13px; font: 600 11.5px/26px var(--sys);
+    color: rgba(255,255,255,.92); background: rgba(255,255,255,.12); white-space: nowrap; }
+  .pill.hover { background: rgba(255,255,255,.2); }
+  .pill.primary { color: #000; background: rgba(255,255,255,.9); }
+  .pill.primary.hover { background: #fff; }
+  .pill.pressed { transform: scale(.96); }
+  .link { color: rgba(255,255,255,.45); } .link.hover { color: rgba(255,255,255,.8); }
+  .box { background: rgba(255,255,255,.07); border-radius: 9px; padding: 8px 10px; }
+  .opt { border-radius: 9px; padding: 7px 10px; background: rgba(255,255,255,.07); gap: 8px; }
+  .opt.hover, .opt.on { background: rgba(255,255,255,.13); }
+  .row { border-radius: 9px; padding: 6px 8px; margin: 0 -8px; }
+  .row.hover { background: rgba(255,255,255,.08); }
+  .dot { width: 6px; height: 6px; border-radius: 3px; flex: none; }
+  .bar4 { width: 44px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); position: relative; overflow: hidden; }
+  .bar4 i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
+
+  /* captions for close-up scenes */
+  #caption { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px;
+    padding: 7px 14px 7px 11px; border-radius: 99px; background: rgba(10, 12, 24, .42);
+    box-shadow: 0 0 0 .5px rgba(255,255,255,.18) inset; color: #fff; font: 600 13px/16px var(--sys);
+    white-space: nowrap; opacity: 0; }
+  #caption small { font: 500 12px var(--sys); color: rgba(255,255,255,.6); }
+
+  #cursor { position: absolute; left: 0; top: 0; width: 22px; height: 30px; pointer-events: none; transform-origin: 3px 2px; }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="screen">
+    <div id="wall"></div>
+    <div id="term" hidden>
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span id="termTitle">api-server — claude</span></div>
+      <pre id="termText"></pre>
+    </div>
+    <div id="menubar">
+      <div class="l"><img data-sym="apple.logo" style="width:14px;height:17px" alt=""><b>Ghostty</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></div>
+      <div class="r"><img data-sym="battery.100percent" style="width:25px;height:12px" alt=""><img data-sym="wifi" style="width:16px;height:13px" alt=""><img data-sym="magnifyingglass" style="width:14px;height:14px" alt=""><img data-sym="switch.2" style="width:15px;height:14px" alt=""><span id="menuClock">Wed Oct 22  9:41 PM</span></div>
+    </div>
+    <div id="island">
+      <div class="glow" id="halo"></div>
+      <div class="glow" id="core" style="mix-blend-mode: plus-lighter"></div>
+      <svg id="ripples" width="1" height="1"><circle id="r1" fill="none"/><circle id="r2" fill="none"/></svg>
+      <svg id="plateSvg" width="1512" height="700"><path id="plate" fill="#000"/></svg>
+      <div class="glow" id="beam" style="border-radius:1px"></div>
+      <div id="notchHw" style="position:absolute;background:#000"></div>
+      <div id="icon"><img id="iconSym" alt=""></div>
+      <div id="timer"></div>
+      <div id="card"></div>
+    </div>
+    <div id="caption"></div>
+    <svg id="cursor" viewBox="0 0 22 30"><path d="M3 2 L3 23.5 L8.2 18.6 L11.6 26.6 L15 25.1 L11.7 17.3 L18.6 17.3 Z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </div>
+</div>
+
+<script src="symbols/symbols.js"></script>
+<script>
+'use strict';
+const Q = new URLSearchParams(location.search);
+const SCENE = Q.get('scene') || 'hero';
+const LANG = Q.get('lang') === 'zh' ? 'zh' : 'en';
+const RECORD = Q.get('record') === '1';
+const $ = id => document.getElementById(id);
+
+// ———————————————————————————————————————————————— palette (Theme.swift, "system")
+const TH = {
+  thinking: '#bf5af2', streaming: '#40c8e0', reading: '#0a84ff', editing: '#ff9f0a', running: '#40c8e0',
+  web: '#5e5ce6', subagent: '#ff375f', permission: '#ffd60a', done: '#30d158', error: '#ff453a', compacting: '#5e5ce6',
+  idle: 'rgba(255,255,255,.35)',
+};
+
+// ———————————————————————————————————————————————— strings (L10n.swift)
+const L = {
+  en: { thinking: 'Thinking', streaming: 'Replying', reading: 'Reading', searching: 'Searching', editing: 'Editing',
+    running: 'Running', browsing: 'Browsing', delegating: 'Delegating', callingTool: 'Calling tool', permission: 'Needs approval',
+    compacting: 'Compacting', toolFailed: 'Tool failed', done: 'Done', error: 'Error', rateLimited: 'Rate limited',
+    question: 'Has a question', idle: 'Idle', allow: 'Allow', always: 'Always allow', deny: 'Deny', terminal: 'In terminal',
+    submit: 'Submit', next: 'Next', more: n => `+${n} waiting`, fiveHour: '5h', week: 'Week', claudeCode: 'Claude Code', codex: 'Codex' },
+  zh: { thinking: '思考中', streaming: '回复中', reading: '正在读取', searching: '正在搜索', editing: '正在编辑',
+    running: '正在执行', browsing: '正在联网', delegating: '子任务', callingTool: '调用工具', permission: '等你授权',
+    compacting: '整理上下文', toolFailed: '工具失败', done: '完成', error: '出错了', rateLimited: '被限流了',
+    question: '等你回答', idle: '空闲', allow: '允许', always: '总是允许', deny: '拒绝', terminal: '去终端',
+    submit: '提交', next: '下一题', more: n => `还有 ${n} 个在等`, fiveHour: '5 小时', week: '本周', claudeCode: 'Claude Code', codex: 'Codex' },
+}[LANG];
+const T = (en, zh) => LANG === 'zh' ? zh : en;
+
+const SYMBOL = { working: 'sparkles', streaming: 'ellipsis', tool: 'waveform', subagent: 'waveform',
+  compacting: 'arrow.triangle.2.circlepath', permission: 'hand.raised.fill', question: 'questionmark.bubble.fill',
+  failed: 'exclamationmark.triangle.fill', error: 'exclamationmark.triangle.fill', done: 'checkmark.circle.fill' };
+const SYM_SIZE = { // natural size at 64pt (export-symbols.swift output)
+  'sparkles': [73, 84], 'ellipsis': [72, 25], 'waveform': [77, 79], 'arrow.triangle.2.circlepath': [79, 77],
+  'hand.raised.fill': [78, 81], 'questionmark.bubble.fill': [87, 78], 'exclamationmark.triangle.fill': [80, 72],
+  'checkmark.circle.fill': [77, 77], 'circle': [77, 77] };
+// SF Symbols arrive as white PNGs (symbols/symbols.js); tint them on a canvas.
+// (CSS masks would be simpler but headless Chrome mis-composites them.)
+const IMG = {}, TINT = {};
+function tint(name, color) {
+  const key = name + color;
+  if (!TINT[key]) {
+    const img = IMG[name]; if (!img) return '';
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0); g.globalCompositeOperation = 'source-in';
+    g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+    TINT[key] = c.toDataURL();
+  }
+  return TINT[key];
+}
+function symHTML(name, pt, color, extra = '') {
+  const [w, h] = SYM_SIZE[name]; const k = pt / 64;
+  return `<img src="${tint(name, color)}" style="width:${(w * k).toFixed(1)}px;height:${(h * k).toFixed(1)}px;flex:none;${extra}">`;
+}
+
+// Tool name → label + accent (State.swift: describe)
+function describe(tool) {
+  if (['Read', 'view_image'].includes(tool)) return [L.reading, TH.reading];
+  if (['Grep', 'Glob', 'LSP', 'grep_files', 'list_dir', 'read_file'].includes(tool)) return [L.searching, TH.reading];
+  if (['Edit', 'Write', 'NotebookEdit', 'apply_patch', 'write_file', 'edit_file'].includes(tool)) return [L.editing, TH.editing];
+  if (['Bash', 'shell', 'exec_command'].includes(tool)) return [L.running, TH.running];
+  if (['WebFetch', 'WebSearch', 'web_search'].includes(tool)) return [L.browsing, TH.web];
+  if (['Task', 'Agent', 'spawn_agent'].includes(tool)) return [L.delegating, TH.subagent];
+  if (tool.startsWith('mcp__')) return [L.callingTool, TH.running];
+  return [tool, TH.thinking];
+}
+function classify(s) {
+  switch (s.state) {
+    case 'permission': return ['permission', L.permission, TH.permission];
+    case 'question':   return ['question', L.question, TH.permission];
+    case 'error':      return ['error', L.rateLimited, TH.error];
+    case 'failed':     return ['failed', L.toolFailed, TH.error];
+    case 'compacting': return ['compacting', L.compacting, TH.compacting];
+    case 'tool':       { const [l, c] = describe(s.tool); return [s.tool === 'Task' ? 'subagent' : 'tool', l, c]; }
+    case 'streaming':  return ['streaming', L.streaming, TH.streaming];
+    case 'working':    return ['working', L.thinking, TH.thinking];
+    case 'done':       return ['done', L.done, TH.done];
+    default:           return ['idle', L.idle, TH.idle];
+  }
+}
+const RANK = { permission: 7, question: 7, error: 6, failed: 6, tool: 5, subagent: 5, compacting: 5, streaming: 4, working: 3, done: 2, idle: 0 };
+
+// ———————————————————————————————————————————————— geometry (NotchShape.swift)
+const K = 1.52866483;
+function notchPath(minX, maxX, h, flare, bottomRadius) {
+  // y-up maths with the top edge at 0, emitted y-down for SVG
+  const top = 0, bottom = -h, w = maxX - minX;
+  const e = Math.max(0, Math.min(flare, h / 2, w / 4));
+  const rf = e / K;
+  const rb = Math.max(0, Math.min(bottomRadius, (h - e) / K, (w - 2 * e) / (2 * K)));
+  let d = `M${minX},${-top}`;
+  const P = (x, y) => `${x.toFixed(2)},${(-y).toFixed(2)}`;
+  function corner(cx, cy, u, v, r) {
+    const pt = (a, b) => P(cx - u[0] * a * r + v[0] * b * r, cy - u[1] * a * r + v[1] * b * r);
+    d += `L${pt(1.52866483, 0)}C${pt(1.08849323, 0)} ${pt(0.86840689, 0)} ${pt(0.63149399, 0.07491100)}`;
+    d += `C${pt(0.37282392, 0.16992497)} ${pt(0.16992497, 0.37282392)} ${pt(0.07491100, 0.63149399)}`;
+    d += `C${pt(0, 0.86840689)} ${pt(0, 1.08849323)} ${pt(0, 1.52866483)}`;
+  }
+  corner(minX + e, top, [1, 0], [0, -1], rf);
+  corner(minX + e, bottom, [0, -1], [1, 0], rb);
+  corner(maxX - e, bottom, [1, 0], [0, 1], rb);
+  corner(maxX - e, top, [0, 1], [1, 0], rf);
+  d += `L${P(maxX, top)}Z`;
+  return d;
+}
+
+// ———————————————————————————————————————————————— animation helpers
+const ease = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+class Tween { // value that eases to a new target over `dur`
+  constructor(v) { this.from = this.to = v; this.t0 = 0; this.dur = 0; }
+  set(to, dur, now, fn = ease) { if (to === this.to) return; this.from = this.at(now); this.to = to; this.t0 = now; this.dur = dur; this.fn = fn; }
+  at(now) { if (!this.dur || now >= this.t0 + this.dur) return this.to; const p = (this.fn || ease)((now - this.t0) / this.dur); return this.from + (this.to - this.from) * p; }
+}
+class Spring { // CASpringAnimation on a parameter vector: one progress for all, like a path morph
+  constructor(v) { this.from = v.slice(); this.to = v.slice(); this.x = 1; this.v = 0; this.k = 240; this.c = 22; }
+  retarget(to, k, c) {
+    if (to.every((t, i) => Math.abs(t - this.to[i]) < .01)) return;
+    this.from = this.value(); this.to = to.slice(); this.x = 0; this.v = 0; this.k = k; this.c = c;
+  }
+  step(dt) { // semi-implicit Euler in small sub-steps
+    const n = Math.ceil(dt / (1 / 480));
+    for (let i = 0; i < n; i++) { const h = dt / n; this.v += (-this.k * (this.x - 1) - this.c * this.v) * h; this.x += this.v * h; }
+    if (Math.abs(this.x - 1) < 1e-4 && Math.abs(this.v) < 1e-3) { this.x = 1; this.v = 0; }
+  }
+  value() { return this.from.map((f, i) => f + (this.to[i] - f) * this.x); }
+}
+
+// ———————————————————————————————————————————————— scene setup
+const SCREEN_W = 1512;
+const CX = SCREEN_W / 2;
+let NOTCH = { w: 186, h: 32 };
+const flare = 5, padOuter = 5, padInner = 2, iconSize = 16, cardSide = 20, cardTop = 8, cardBottom = 16, CARD_W = 392;
+
+const world = {
+  t: 0, clockScale: 1, sessions: [], asks: [], usage: null, ambient: false, approveInNotch: true,
+  cursor: { x: 1300, y: 600, tx: null, visible: false, press: 0 }, mx: new Tween(1300), my: new Tween(600),
+  hover: null, caption: null, termLines: [], termTitle: '', termPartial: null,
+};
+const now = () => world.t;
+const wall = () => world.t * world.clockScale;          // demo "wall clock" seconds
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function until(s) { s = Math.max(0, Math.floor(s)); if (s < 3600) return clock(s); if (s < 48 * 3600) { const m = Math.floor(s % 3600 / 60); return `${Math.floor(s / 3600)}h${m ? String(m).padStart(2, '0') : ''}`; } return `${Math.floor(s / 86400)}d`; }
+
+// the shown display = most urgent session
+function display() {
+  let best = null;
+  for (const s of world.sessions) {
+    const [phase, label, accent] = classify(s);
+    const d = { phase, label, accent, s };
+    if (!best || RANK[phase] > RANK[best.phase] || (RANK[phase] === RANK[best.phase] && (s.updated || 0) > (best.s.updated || 0))) best = d;
+  }
+  return best || { phase: 'idle', label: L.idle, accent: TH.idle, s: null };
+}
+function timeText(d) {
+  if (!d.s || d.phase === 'idle') return '';
+  if (d.phase === 'done') return clock(d.s.elapsed || 0);
+  return clock(Math.max(0, wall() - d.s.started));
+}
+
+// measuring
+const measure = document.createElement('span');
+measure.style.cssText = 'position:absolute;visibility:hidden;font:600 11px var(--sys);font-variant-numeric:tabular-nums;white-space:nowrap';
+document.body.appendChild(measure);
+const widthCache = {};
+function textW(s) { if (!(s in widthCache)) { measure.textContent = s; widthCache[s] = Math.ceil(measure.getBoundingClientRect().width); } return widthCache[s]; }
+function slot(d) { const tpl = timeText(d).replace(/\d/g, '0'); return Math.max(iconSize, textW(tpl || '0:00')); }
+
+// ———————————————————————————————————————————————— the island view (IslandView.swift)
+const V = {
+  spring: null, plateOpacity: new Tween(0), iconAlpha: new Tween(0), timerAlpha: new Tween(0), cardAlpha: new Tween(0),
+  iconX: new Tween(0), lastPhase: 'idle', lastSym: null, effectStart: 0, wasCard: false, cardKey: '', cardH: 0,
+  glow: new Tween(0), glowColor: TH.thinking, prevColor: null, colorT0: -9, burstT0: -9, expanded: false,
+};
+
+function showCard() {
+  const hasContent = world.sessions.length > 0 || !!world.usage;
+  return (world.approveInNotch && world.asks.length > 0) || (V.expanded && hasContent);
+}
+function wings(d, card) {
+  const edge = flare + padOuter + padInner;
+  let left = d.phase === 'idle' ? 0 : edge + iconSize;
+  let right = d.phase === 'idle' ? 0 : edge + slot(d);
+  if (card) { const w = Math.max(left, right, (CARD_W + cardSide * 2 + flare * 2 - NOTCH.w) / 2); left = right = w; }
+  return [left, right];
+}
+function targetGeometry(d, card) {
+  const [l, r] = wings(d, card);
+  const h = NOTCH.h + (card ? cardTop + V.cardH + cardBottom : 0);
+  return [CX - NOTCH.w / 2 - l, CX + NOTCH.w / 2 + r, h, card ? 22 : 10];
+}
+function capsuleRect() {
+  const [minX, maxX, h] = V.spring ? V.spring.to : [CX - NOTCH.w / 2, CX + NOTCH.w / 2, NOTCH.h];
+  return { x: minX, y: 0, w: maxX - minX, h };
+}
+
+function render(dt) {
+  const t = now(), d = display(), card = showCard();
+  const active = d.phase !== 'idle', open = active || card;
+
+  // card content first: its height sizes the plate
+  const key = renderCard(d, card);
+  if (card) V.cardH = $('card').offsetHeight;
+
+  const target = targetGeometry(d, card);
+  if (!V.spring) V.spring = new Spring(target);
+  const hoverToggle = card !== V.wasCard;
+  V.spring.retarget(target, hoverToggle ? 520 : 240, hoverToggle ? 34 : 22);
+  V.spring.step(dt);
+  const [minX, maxX, h, br] = V.spring.value();
+  $('plate').setAttribute('d', notchPath(minX, maxX, h, flare, br));
+  V.plateOpacity.set(open ? 1 : 0, open ? .18 : .40, t);
+  const po = V.plateOpacity.at(t);
+  $('plateSvg').style.opacity = po;
+
+  // icon (left wing) + clock (right wing)
+  const midY = NOTCH.h / 2;
+  const notchL = CX - NOTCH.w / 2, notchR = CX + NOTCH.w / 2;
+  const ic = $('icon');
+  ic.style.left = (notchL - padInner - iconSize) + 'px'; ic.style.top = (midY - iconSize / 2) + 'px';
+  V.iconAlpha.set(active ? 1 : 0, V.lastPhase === 'idle' ? .2 : .34, t);
+  ic.style.opacity = V.iconAlpha.at(t);
+  const sym = SYMBOL[d.phase];
+  if (d.phase !== V.lastPhase || sym !== V.lastSym) {
+    if (sym) { const [w, hh] = SYM_SIZE[sym], k = 13 / 64; const s = $('iconSym');
+      s.style.width = w * k + 'px'; s.style.height = hh * k + 'px'; }
+    if (d.phase !== V.lastPhase) V.effectStart = t;
+    V.lastSym = sym || V.lastSym;
+  }
+  if (sym) { const src = tint(V.lastSym, d.accent); if ($('iconSym').getAttribute('src') !== src) $('iconSym').src = src; }
+  applyEffect(d.phase, t - V.effectStart);
+
+  const tm = $('timer');
+  const tt = timeText(d);
+  if (tt) tm.textContent = tt;
+  tm.style.left = (notchR + padInner) + 'px'; tm.style.top = (midY - 7) + 'px'; tm.style.width = slot(d) + 'px';
+  V.timerAlpha.set(active ? 1 : 0, .34, t);
+  tm.style.opacity = V.timerAlpha.at(t);
+
+  // card: fades in at once, out quickly; clipped to the plate while it grows
+  const cd = $('card');
+  cd.style.left = (CX - CARD_W / 2) + 'px'; cd.style.top = (NOTCH.h + cardTop) + 'px';
+  V.cardAlpha.set(card ? 1 : 0, card ? .2 : .1, t);
+  cd.style.opacity = V.cardAlpha.at(t);
+  cd.style.visibility = V.cardAlpha.at(t) > 0.001 ? 'visible' : 'hidden';
+  cd.style.clipPath = `path("${notchPath(minX - cd.offsetLeft, maxX - cd.offsetLeft, h, flare, br).replace(/(-?\d+\.?\d*),(-?\d+\.?\d*)/g, (m, x, y) => `${x},${(+y - cd.offsetTop).toFixed(2)}`)}")`;
+
+  renderAmbient(d, minX, maxX, h, open, po);
+
+  if (d.phase !== V.lastPhase && d.phase === 'done') V.burstT0 = t;
+  V.lastPhase = d.phase;
+  V.wasCard = card;
+}
+
+// SF Symbol effects, approximated (IconView.swift)
+function applyEffect(phase, e) {
+  const s = $('iconSym').style;
+  let sc = 1, op = 1, ty = 0;
+  switch (phase) {
+    case 'working': case 'compacting': op = .45 + .55 * (0.5 + 0.5 * Math.cos(e * 2 * Math.PI / 1.1)); break;          // .pulse
+    case 'streaming': case 'tool': case 'subagent': { const b = 0.5 - 0.5 * Math.cos(e * 2 * Math.PI / 1.6); sc = 1 + .13 * b; op = 1 - .22 * b; break; } // .breathe
+    case 'permission': case 'question': op = .4 + .6 * (0.5 + 0.5 * Math.cos(e * 2 * Math.PI / 1.0)); break;         // .pulse.byLayer
+    case 'failed': case 'error': if (e < .5) { const p = e / .5; sc = 1 + .25 * Math.sin(p * Math.PI) * (1 - p) * 1.6; } break; // .bounce
+    case 'done': if (e < .55) { const p = e / .55; ty = -3.2 * Math.sin(p * Math.PI); sc = 1 + .18 * Math.sin(p * Math.PI); } break;   // .bounce.up
+  }
+  if (phase === 'compacting') s.transform = `rotate(${(e * 200) % 360}deg)`;
+  else s.transform = `translateY(${ty}px) scale(${sc})`;
+  s.opacity = op;
+}
+
+// ambient (aurora) mode — glow below the plate, beam sweep, completion ripple
+function renderAmbient(d, minX, maxX, h, open, po) {
+  const t = now();
+  const on = world.ambient;
+  const w = maxX - minX, mid = (minX + maxX) / 2;
+  const strong = ['permission', 'question', 'error', 'failed'].includes(d.phase);
+  const flowing = ['working', 'tool', 'streaming', 'subagent', 'compacting'].includes(d.phase);
+  const gain = .85;
+  let haloO = 0, coreO = 0;
+  if (on && open && d.phase !== 'idle') {
+    const e = t - V.effectStart;
+    if (strong) { // heartbeat 1.25s
+      const k = (e % 1.25) / 1.25, keys = [[0, .30], [.10, .78], [.20, .36], [.32, .72], [.45, .30], [1, .30]];
+      let v = .3; for (let i = 0; i < keys.length - 1; i++) if (k >= keys[i][0] && k <= keys[i + 1][0]) { const p = easeOut((k - keys[i][0]) / (keys[i + 1][0] - keys[i][0])); v = keys[i][1] + (keys[i + 1][1] - keys[i][1]) * p; }
+      haloO = v * gain; coreO = v * .8 * gain;
+    } else if (flowing) {
+      const per = d.phase === 'streaming' ? .75 : d.phase === 'tool' ? .9 : 1.5;
+      const b = 0.5 - 0.5 * Math.cos(e * Math.PI / per);
+      haloO = (.30 + .18 * b) * gain; coreO = (.18 + .16 * b) * gain;
+    } else { haloO = .38 * gain; coreO = .26 * gain; }
+    if (d.phase === 'done') { const f = t - V.burstT0; if (f < .9) { const p = f < .108 ? f / .108 : 1 - (f - .108) / .792; haloO *= 1 + 1.4 * Math.max(0, p); coreO *= 1 + 1.4 * Math.max(0, p); } }
+  }
+  if (V.glowColor !== d.accent && d.phase !== 'idle') { V.prevColor = V.glowColor; V.glowColor = d.accent; V.colorT0 = t; }
+  const c = V.glowColor;
+  const drift = Math.sin(t * 2 * Math.PI / 10.6) * 2, wob = 1 + .03 * (1 - Math.cos(t * 2 * Math.PI / 7.4));
+  const haloH = h + 30, coreH = h + 14;
+  const hs = $('halo').style, cs = $('core').style;
+  hs.left = (mid - w * .43 + drift) + 'px'; hs.top = (-haloH) + 'px'; hs.width = w * .86 + 'px'; hs.height = haloH * 2 + 'px';
+  hs.background = `radial-gradient(closest-side, ${c} 0%, ${c}cc 35%, ${c}55 65%, ${c}00 100%)`;
+  hs.opacity = Math.min(.95, haloO * 1.6); hs.transform = `scale(${wob})`; hs.filter = 'blur(4px)';
+  cs.left = (mid - w * .25 - drift * .7) + 'px'; cs.top = (-coreH) + 'px'; cs.width = w * .5 + 'px'; cs.height = coreH * 2 + 'px';
+  cs.background = `radial-gradient(closest-side, ${c} 0%, ${c}88 50%, ${c}00 100%)`;
+  cs.opacity = Math.min(.95, coreO * 1.6); cs.filter = 'blur(4px) saturate(1.2)';
+
+  const bs = $('beam').style;
+  const sweep = ((t % 1.9) / 1.9);
+  const p = -0.25 + 1.5 * ease(sweep);
+  bs.left = (mid - w * .4) + 'px'; bs.top = (h + .4) + 'px'; bs.width = w * .8 + 'px'; bs.height = '1.8px';
+  bs.background = `linear-gradient(90deg, ${c}00 ${(p - .2) * 100}%, ${c} ${p * 100}%, ${c}00 ${(p + .2) * 100}%)`;
+  bs.opacity = on && flowing && open ? .95 * gain * po : 0;
+
+  // ripple
+  const rs = $('ripples');
+  rs.style.left = (mid) + 'px'; rs.style.top = (h) + 'px';
+  [['r1', 0, 3.4, .85, 3], ['r2', .12, 2.5, .55, 2]].forEach(([id, delay, to, fo, lw]) => {
+    const e = t - V.burstT0 - delay, el = $(id);
+    if (!on || e < 0 || e > .95) { el.setAttribute('opacity', 0); return; }
+    const k = easeOut(e / .95);
+    el.setAttribute('r', 26 * (.25 + (to - .25) * k)); el.setAttribute('cx', 0); el.setAttribute('cy', 0);
+    el.setAttribute('stroke', TH.done); el.setAttribute('stroke-width', lw + (.4 - lw) * k); el.setAttribute('opacity', fo * (1 - k));
+  });
+}
+
+// ———————————————————————————————————————————————— card (Card.swift)
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const agentName = a => a === 'codex' ? L.codex : L.claudeCode;
+function renderCard(d, card) {
+  let html = '';
+  if (world.approveInNotch && world.asks.length) {
+    const ask = world.asks[0];
+    html = ask.kind === 'permission' ? permissionCard(ask, world.asks.length - 1) : questionCard(ask, world.asks.length - 1);
+  } else {
+    html = sessionList() + (world.usage ? `<div style="height:1px;background:rgba(255,255,255,.08)"></div>` + usageView() : '');
+  }
+  html = `<div class="vstack" style="gap:12px">${html}</div>`;
+  const key = html + '|' + (world.hover || '');
+  if (key !== V.cardKey) {
+    $('card').innerHTML = html; V.cardKey = key;
+    if (world.hover) { const el = $('card').querySelector(`[data-hv="${world.hover}"]`); if (el) el.classList.add('hover'); }
+    if (world.press) { const el = $('card').querySelector(`[data-hv="${world.press}"]`); if (el) el.classList.add('pressed'); }
+  }
+  return key;
+}
+function askHeader(sym, title, ask, waiting) {
+  return `<div class="hstack" style="gap:6px">${symHTML(sym, 11, TH.permission)}
+    <span class="title ink92" style="white-space:nowrap">${esc(title)}</span>
+    <span class="small ink45 ellip">${esc([ask.project, agentName(ask.agent)].join(' · '))}</span>
+    <span class="spacer" style="min-width:8px"></span>
+    ${waiting > 0 ? `<span class="small ink45" style="white-space:nowrap">${esc(L.more(waiting))}</span>` : ''}</div>`;
+}
+function permissionCard(ask, waiting) {
+  return `<div class="vstack" style="gap:9px">
+    ${askHeader('hand.raised.fill', ask.tool, ask, waiting)}
+    ${ask.purpose ? `<div class="body" style="color:rgba(255,255,255,.6)">${esc(ask.purpose)}</div>` : ''}
+    <div class="box mono" style="color:rgba(255,255,255,.88);white-space:pre-wrap;word-break:break-all">${esc(ask.subject)}</div>
+    <div class="hstack" style="gap:8px;padding-top:1px">
+      <span class="small link" data-hv="terminal">${esc(L.terminal)}</span><span class="spacer"></span>
+      <span class="pill" data-hv="deny">${esc(L.deny)}</span>
+      <span class="pill" data-hv="always">${esc(L.always)}</span>
+      <span class="pill primary" data-hv="allow">${esc(L.allow)}</span>
+    </div></div>`;
+}
+function questionCard(ask, waiting) {
+  const q = ask.questions[ask.qIndex || 0], n = ask.questions.length, picked = ask.picked || [];
+  const opts = q.options.map((o, i) => {
+    const on = picked.includes(o.label);
+    return `<div class="opt hstack${on ? ' on' : ''}" data-hv="opt${i}">
+      ${q.multi ? symHTML(on ? 'checkmark.circle.fill' : 'circle', 12, on ? TH.done : 'rgba(255,255,255,.4)') : ''}
+      <div class="vstack" style="gap:2px"><span style="font:500 12px/15px var(--sys);color:rgba(255,255,255,.92)">${esc(o.label)}</span>
+      ${o.description ? `<span class="small" style="color:rgba(255,255,255,.5)">${esc(o.description)}</span>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="vstack" style="gap:9px">
+    ${askHeader('questionmark.bubble.fill', q.header || L.question, ask, waiting)}
+    <div class="hstack" style="align-items:baseline"><span style="font:500 12.5px/16px var(--sys);color:rgba(255,255,255,.92)">${esc(q.question)}</span>
+      ${n > 1 ? `<span class="spacer" style="min-width:6px"></span><span class="digits" style="color:rgba(255,255,255,.4)">${(ask.qIndex || 0) + 1}/${n}</span>` : ''}</div>
+    <div class="vstack" style="gap:5px">${opts}</div>
+    <div class="hstack" style="gap:8px"><span class="small link" data-hv="terminal">${esc(L.terminal)}</span><span class="spacer"></span>
+      ${q.multi ? `<span class="pill primary" data-hv="submit" style="opacity:${picked.length ? 1 : .4}">${esc((ask.qIndex || 0) + 1 < n ? L.next : L.submit)}</span>` : '<span style="height:26px"></span>'}</div></div>`;
+}
+function sessionList() {
+  const rows = world.sessions.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 5).map((s, i) => {
+    const [phase, label, accent] = classify(s);
+    const active = phase !== 'idle' && phase !== 'done';
+    const time = active && s.started != null ? clock(Math.max(0, wall() - s.started)) : phase === 'done' && s.elapsed ? clock(s.elapsed) : '';
+    let second = null;
+    if (active && s.detail) second = [s.detail, true];
+    else if (s.reply) second = [s.reply, false];
+    else if (s.prompt) second = [s.prompt, false];
+    return `<div class="row vstack" style="gap:3px" data-hv="row${i}">
+      <div class="hstack" style="gap:7px"><span class="dot" style="background:${accent}"></span>
+        <span class="title ink92 ellip">${esc(s.project)}</span>
+        <span class="small" style="color:rgba(255,255,255,.38);white-space:nowrap">${esc(agentName(s.agent))}</span>
+        <span class="spacer" style="min-width:8px"></span>
+        <span class="small" style="white-space:nowrap;color:${active || phase === 'done' ? accent : 'rgba(255,255,255,.4)'}">${esc(label)}</span>
+        ${time ? `<span class="digits" style="color:rgba(255,255,255,.5)">${time}</span>` : ''}</div>
+      ${second ? `<div class="${second[1] ? 'mono ellip' : 'body'}" style="padding-left:13px;color:rgba(255,255,255,${second[1] ? .5 : .62});${second[1] ? '' : 'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden'}">${esc(second[0])}</div>` : ''}
+    </div>`;
+  }).join('');
+  return `<div class="vstack" style="gap:4px">${rows}</div>`;
+}
+function gauge(caption, win) {
+  const u = win.used, col = u >= 90 ? TH.error : u >= 70 ? TH.editing : 'rgba(255,255,255,.75)';
+  return `<div class="hstack" style="gap:6px"><span class="small" style="color:rgba(255,255,255,.4);white-space:nowrap">${esc(caption)}</span>
+    <span class="bar4"><i style="width:${44 * u / 100}px;background:${col}"></i></span>
+    <span class="digits" style="width:32px;text-align:right;color:rgba(255,255,255,.8)">${Math.round(u)}%</span>
+    <span class="digits" style="width:34px;color:rgba(255,255,255,.35)">${until(win.resets - wall())}</span></div>`;
+}
+function usageView() {
+  return `<div class="vstack" style="gap:6px">${Object.entries(world.usage).map(([name, u]) =>
+    `<div class="hstack"><span class="small" style="width:50px;color:rgba(255,255,255,.6)">${name}</span>${gauge(L.fiveHour, u.fiveHour)}<span class="spacer" style="min-width:14px"></span>${gauge(L.week, u.week)}</div>`).join('')}</div>`;
+}
+
+// ———————————————————————————————————————————————— cursor, terminal, caption
+function renderCursor() {
+  const t = now(), c = world.cursor;
+  c.x = world.mx.at(t); c.y = world.my.at(t);
+  const el = $('cursor');
+  el.style.display = c.visible ? 'block' : 'none';
+  const press = Math.max(0, 1 - (t - c.press) / .18);
+  el.style.transform = `translate(${c.x - 3}px, ${c.y - 2}px) scale(${1 - .1 * Math.sin(press * Math.PI)})`;
+  // hover zone: the capsule (or the bare notch), like App.swift's mouse monitor
+  const r = capsuleRect();
+  const inZone = c.visible && c.x >= r.x - 2 && c.x <= r.x + r.w + 2 && c.y >= 0 && c.y <= r.h + 2;
+  V.expanded = inZone || SCENE === 'social';
+  // hover highlight inside the card: whichever [data-hv] is under the tip
+  let hv = null;
+  if (c.visible && V.cardAlpha.at(t) > .5) {
+    for (const el of $('card').querySelectorAll('[data-hv]')) {
+      const b = el.getBoundingClientRect(), sc = SCALE;
+      const vx = (c.x - VIEW.x) * sc, vy = (c.y - VIEW.y) * sc;
+      if (vx >= b.left && vx <= b.right && vy >= b.top && vy <= b.bottom) hv = el.dataset.hv;
+    }
+  }
+  world.hover = hv;
+}
+function renderTerm() {
+  const lines = world.termLines.slice();
+  if (world.termPartial) lines.push(world.termPartial());
+  $('termText').innerHTML = lines.join('\n') + (world.caret ? ' <span class="caret"></span>' : '');
+}
+function renderCaption() {
+  const c = $('caption');
+  if (!world.caption) { c.style.opacity = 0; return; }
+  const { html, x, y, t0 } = world.caption;
+  if (c.dataset.html !== html) { c.innerHTML = html; c.dataset.html = html; }
+  c.style.left = (x - c.offsetWidth / 2) + 'px'; c.style.top = y + 'px';
+  const e = now() - t0; c.style.opacity = Math.min(1, e / .2);
+  c.style.transform = `translateY(${(1 - easeOut(Math.min(1, e / .25))) * 4}px)`;
+}
+
+// ———————————————————————————————————————————————— scenes
+// Each scene: viewport crop + a timeline of [time, action].
+let VIEW = { x: 0, y: 0, w: 900, h: 500 }, SCALE = 1, DURATION = 10, TIMELINE = [];
+const S = {}; // helpers
+S.session = (o) => { const s = Object.assign({ id: 's' + world.sessions.length, agent: 'claude', state: 'idle', tool: '', detail: '', reply: '', prompt: '', started: wall(), updated: now() }, o); world.sessions.push(s); return s; };
+S.set = (s, o) => { if ((o.state && o.state !== s.state && s.state === 'idle') || (o.state && s.state === 'done' && o.state !== 'done' && o.state !== 'idle')) s.started = wall(); Object.assign(s, o, { updated: now() }); if (o.state === 'done') s.elapsed = wall() - s.started; };
+S.move = (x, y, dur = .8) => { world.cursor.visible = true; world.mx.set(x, dur, now()); world.my.set(y, dur, now()); };
+S.click = () => { world.cursor.press = now(); world.press = world.hover; setTimeout0(() => { world.press = null; }, .15); };
+S.caption = (html, x, y) => { world.caption = { html, x, y, t0: now() }; };
+S.term = (...l) => world.termLines.push(...l);
+const timers = [];
+function setTimeout0(fn, delay) { timers.push([now() + delay, fn]); }
+// centre of a [data-hv] element in screen coords
+function hvPoint(key, dx = 0, dy = 0) {
+  const el = $('card').querySelector(`[data-hv="${key}"]`); if (!el) return [CX, 60];
+  const b = el.getBoundingClientRect();
+  return [b.left / SCALE + VIEW.x + b.width / SCALE / 2 + dx, b.top / SCALE + VIEW.y + b.height / SCALE / 2 + dy];
+}
+const at = (t, fn) => TIMELINE.push([t, fn]);
+
+const USAGE = () => ({
+  Claude: { fiveHour: { used: 34, resets: wall() + 2 * 3600 + 14 * 60 }, week: { used: 61, resets: wall() + 3 * 86400 + 3600 } },
+  Codex:  { fiveHour: { used: 12, resets: wall() + 4 * 3600 + 5 * 60 },  week: { used: 78, resets: wall() + 5 * 86400 } },
+});
+
+const C = { // terminal colour helpers
+  dim: s => `<span class="dim">${s}</span>`, g: s => `<span class="g">${s}</span>`, y: s => `<span class="y">${s}</span>`,
+  b: s => `<span class="b">${s}</span>`, o: s => `<span class="o">${s}</span>`, c: s => `<span class="c">${s}</span>`,
+  w: s => `<span class="w">${s}</span>`, p: s => `<span class="p">${s}</span>`,
+};
+const dotFor = col => `<span style="color:${col}">⏺</span>`;
+
+const SCENES = {
+  // ——— the full story: a turn from prompt to done, an approval, then the sessions card
+  hero() {
+    VIEW = { x: 366, y: 0, w: 780, h: 470 }; DURATION = 19.5; world.clockScale = 7;
+    const term = $('term'); term.hidden = false;
+    Object.assign(term.style, { left: '426px', top: '78px', width: '660px', height: '420px' });
+    $('termTitle').textContent = 'api-server — claude';
+    world.usage = USAGE();
+    const prompt = T('add rate limiting to the auth routes and cover it with tests', '给 auth 路由加上限流，并补上测试');
+    S.session({ project: 'docs-site', reply: T('Fixed the 14 broken anchors in the API reference and rebuilt the sidebar.', '修好了 API 参考里 14 个失效锚点，并重建了侧边栏。'), started: -999, updated: -9 });
+    S.session({ project: 'web-app', agent: 'codex', reply: T('Checkout now validates the postcode before calling the tax API.', '结账页现在会先校验邮编，再调用税费接口。'), started: -999, updated: -8 });
+    const api = S.session({ project: 'api-server', updated: -1 });
+    S.term(C.dim('~/code/api-server ') + C.p('main') + C.dim(' ❯ ') + 'claude', '');
+    world.caret = true;
+    at(.4, () => { let i = 0; const t0 = now(); world.termPartial = () => { i = Math.min(prompt.length, Math.floor((now() - t0) * (LANG === 'zh' ? 16 : 42))); return C.w('> ') + prompt.slice(0, i); }; });
+    at(.6, () => S.move(1000, 420, 0.01));
+    at(1.9, () => { world.termPartial = null; world.caret = false; S.term(C.w('> ') + prompt, ''); S.set(api, { state: 'working', prompt }); });
+    at(2.9, () => { S.set(api, { state: 'tool', tool: 'Read', detail: 'src/routes/auth.ts' }); S.term(dotFor('#79b8ff') + ' ' + C.w('Read') + '(src/routes/auth.ts)'); });
+    at(3.5, () => S.term(C.dim('  ⎿  Read 142 lines')));
+    at(3.9, () => { S.set(api, { state: 'tool', tool: 'Grep', detail: 'rateLimit · src/' }); S.term(dotFor('#79b8ff') + ' ' + C.w('Search') + '(pattern: "rateLimit", path: "src")'); });
+    at(4.4, () => S.term(C.dim('  ⎿  Found 3 files')));
+    at(4.9, () => { S.set(api, { state: 'tool', tool: 'Edit', detail: 'src/routes/auth.ts' }); S.term(dotFor('#f0a35b') + ' ' + C.w('Update') + '(src/routes/auth.ts)'); });
+    at(5.6, () => S.term(C.dim('  ⎿  Updated with ') + C.g('18 additions') + C.dim(' and ') + C.o('2 removals')));
+    at(6.1, () => { S.set(api, { state: 'tool', tool: 'Bash', detail: 'npm test -- auth' }); S.term(dotFor('#6fd0e6') + ' ' + C.w('Bash') + '(npm test -- auth)'); });
+    at(6.9, () => S.term(C.dim('  ⎿  ') + C.g('✓ 6 passed') + C.dim(' (412 ms)')));
+    at(7.4, () => {
+      S.set(api, { state: 'permission', tool: 'Bash' });
+      world.asks.push({ kind: 'permission', tool: 'Bash', project: 'api-server', agent: 'claude',
+        purpose: T('Clean build, then run the end-to-end suite', '清空构建目录，再跑端到端测试'), subject: 'rm -rf dist && npm run build && npm run test:e2e' });
+      S.term(dotFor('#f2c94c') + ' ' + C.w('Bash') + '(rm -rf dist && npm run build && npm run test:e2e)', C.dim('  ⎿  Waiting for approval…'));
+    });
+    at(8.1, () => S.move(...hvPoint('always', 0, 2), 0.75));
+    at(8.95, () => S.move(...hvPoint('allow', -4, 2), 0.35));
+    at(9.55, () => S.click());
+    at(9.7, () => { world.asks.shift(); world.termLines.pop(); S.term(C.dim('  ⎿  ') + C.g('✓ built in 4.2s · 12 e2e passed')); S.set(api, { state: 'tool', tool: 'Bash', detail: 'npm run test:e2e' }); });
+    at(10.0, () => S.move(1060, 400, 0.9));
+    at(11.2, () => {
+      S.set(api, { state: 'streaming' });
+      const reply = T('Added a sliding-window limiter (5 req/min per IP) to /login and /reset, with 6 new tests. All 48 pass.',
+                      '给 /login 和 /reset 加了滑动窗口限流（每个 IP 每分钟 5 次），新增 6 个测试，48 个全部通过。');
+      const t0 = now(); S.term('');
+      world.termPartial = () => '⏺ ' + reply.slice(0, Math.floor((now() - t0) * (LANG === 'zh' ? 26 : 70)));
+      api.replyFull = reply;
+    });
+    at(12.8, () => { world.termPartial = null; S.term('⏺ ' + api.replyFull); S.set(api, { state: 'done', reply: api.replyFull, detail: '' }); });
+    at(14.0, () => S.move(CX + 30, 14, 0.8));
+    at(15.4, () => S.move(...hvPoint('row2', 40, 0), 0.5));
+    at(16.5, () => S.move(1040, 330, 0.7));
+    at(17.6, () => S.set(api, { state: 'idle' }));
+  },
+
+  // ——— every state in the compact capsule, with a caption
+  states() {
+    VIEW = { x: CX - 160, y: 0, w: 320, h: 176, z: 1.875 }; DURATION = 21.5; world.clockScale = 3;
+    world.approveInNotch = false;
+    const s = S.session({ project: 'api-server' });
+    const seq = [
+      ['working', '', L.thinking, T('between tools', '两次工具调用之间')],
+      ['tool', 'Read', L.reading, 'Read · Grep · Glob'],
+      ['tool', 'Edit', L.editing, 'Edit · Write · apply_patch'],
+      ['tool', 'Bash', L.running, 'Bash · shell'],
+      ['tool', 'WebFetch', L.browsing, 'WebFetch · WebSearch'],
+      ['tool', 'Task', L.delegating, T('subagents', '子任务')],
+      ['compacting', '', L.compacting, T('context compaction', '压缩上下文')],
+      ['streaming', '', L.streaming, T('text is streaming', '正在输出文字')],
+      ['permission', 'Bash', L.permission, T('chimes · card opens', '响铃 · 弹出卡片')],
+      ['question', '', L.question, 'AskUserQuestion'],
+      ['failed', 'Bash', L.toolFailed, T('tool error', '工具报错')],
+      ['error', '', L.rateLimited, T('API error', 'API 出错')],
+      ['done', '', L.done, T('chimes, then fades', '响铃，然后淡出')],
+    ];
+    let t = .5;
+    seq.forEach(([state, tool, label, sub], i) => {
+      at(t, () => {
+        S.set(s, { state, tool });
+        const col = classify(s)[2];
+        S.caption(`<span class="dot" style="background:${col};width:8px;height:8px;border-radius:4px"></span>${esc(label)} <small>${esc(sub)}</small>`, CX, 92);
+      });
+      t += 1.5;
+    });
+    at(t + .2, () => { S.set(s, { state: 'idle' }); world.caption = null; });
+  },
+
+  // ——— approve from the notch: two agents asking at once
+  approve() {
+    VIEW = { x: CX - 300, y: 0, w: 600, h: 330 }; DURATION = 13; world.clockScale = 4;
+    const a = S.session({ project: 'api-server' });
+    const b = S.session({ project: 'web-app', agent: 'codex' });
+    at(.3, () => { S.set(a, { state: 'tool', tool: 'Bash' }); S.set(b, { state: 'tool', tool: 'Edit' }); S.move(CX + 230, 250, .01); });
+    at(1.3, () => {
+      S.set(a, { state: 'permission' });
+      world.asks.push({ kind: 'permission', tool: 'Bash', project: 'api-server', agent: 'claude',
+        purpose: T('Push the release branch and tag it', '推送发布分支并打标签'), subject: 'git push origin release/2.4 && git push --tags' });
+    });
+    at(1.9, () => {
+      S.set(b, { state: 'permission' });
+      world.asks.push({ kind: 'permission', tool: 'apply_patch', project: 'web-app', agent: 'codex',
+        purpose: T('Edit a file outside the workspace', '修改工作区外的文件'), subject: '~/.config/web-app/env.production' });
+    });
+    at(2.6, () => S.move(...hvPoint('deny', 0, 3), .8));
+    at(3.6, () => S.move(...hvPoint('always', 0, 3), .45));
+    at(4.4, () => S.move(...hvPoint('allow', -3, 3), .4));
+    at(5.0, () => S.click());
+    at(5.15, () => { world.asks.shift(); S.set(a, { state: 'tool', tool: 'Bash' }); });
+    at(6.0, () => S.move(...hvPoint('deny', 0, 3), .55));
+    at(6.8, () => S.click());
+    at(6.95, () => { world.asks.shift(); S.set(b, { state: 'working' }); });
+    at(7.4, () => S.move(CX + 250, 240, .7));
+    at(9.0, () => S.set(b, { state: 'streaming' }));
+    at(9.9, () => S.set(a, { state: 'done' }));
+    at(10.2, () => S.set(b, { state: 'done' }));
+    at(12.2, () => { S.set(a, { state: 'idle' }); S.set(b, { state: 'idle' }); });
+  },
+
+  // ——— AskUserQuestion: single choice, then multi-select, answered in the notch
+  question() {
+    VIEW = { x: CX - 300, y: 0, w: 600, h: 330 }; DURATION = 11.5; world.clockScale = 4;
+    const a = S.session({ project: 'api-server' });
+    const ask = { kind: 'question', project: 'api-server', agent: 'claude', qIndex: 0, picked: [], questions: [
+      { header: T('Cache', '缓存'), question: T('Where should the session cache live?', '会话缓存放在哪里？'), options: [
+        { label: 'Redis', description: T('Shared across instances; needs the redis service', '多实例共享，需要 Redis 服务') },
+        { label: 'SQLite', description: T('One file, no extra service', '一个文件，不用额外服务') },
+        { label: T('In-memory LRU', '内存 LRU'), description: T('Fastest; lost on restart', '最快，重启即丢') }] },
+      { header: T('Scope', '范围'), question: T('Which endpoints should use it?', '哪些接口要用缓存？'), multi: true, options: [
+        { label: '/login' }, { label: '/me' }, { label: '/refresh' }] } ] };
+    at(.3, () => { S.set(a, { state: 'working' }); S.move(CX + 250, 280, .01); });
+    at(1.2, () => { S.set(a, { state: 'question' }); world.asks.push(ask); });
+    at(1.9, () => S.move(...hvPoint('opt2', 0, 0), .7));
+    at(2.7, () => S.move(...hvPoint('opt0', -80, 0), .45));
+    at(3.4, () => S.click());
+    at(3.55, () => { ask.qIndex = 1; });
+    at(4.3, () => S.move(...hvPoint('opt0', -100, 0), .5));
+    at(4.9, () => S.click());
+    at(5.0, () => ask.picked.push('/login'));
+    at(5.4, () => S.move(...hvPoint('opt1', -100, 0), .35));
+    at(5.9, () => S.click());
+    at(6.0, () => ask.picked.push('/me'));
+    at(6.5, () => S.move(...hvPoint('submit', 0, 2), .5));
+    at(7.2, () => S.click());
+    at(7.35, () => { world.asks.shift(); S.set(a, { state: 'tool', tool: 'Edit' }); });
+    at(7.6, () => S.move(CX + 250, 280, .6));
+    at(9.2, () => S.set(a, { state: 'done' }));
+    at(11.0, () => S.set(a, { state: 'idle' }));
+  },
+
+  // ——— hover for every session + plan usage; click a row to jump to its terminal
+  sessions() {
+    VIEW = { x: CX - 300, y: 0, w: 600, h: 330 }; DURATION = 9; world.clockScale = 1;
+    world.usage = USAGE();
+    const a = S.session({ project: 'api-server', state: 'tool', tool: 'Bash', detail: 'npm run test:e2e -- --shard=2/4', started: -167 });
+    S.session({ project: 'web-app', agent: 'codex', state: 'tool', tool: 'apply_patch', detail: 'src/components/Checkout.tsx', started: -42, updated: -1 });
+    S.session({ project: 'notchling', state: 'working', prompt: T('make the hover spring a little softer', '把悬停弹簧调软一点'), started: -8, updated: -2 });
+    S.session({ project: 'docs-site', state: 'done', elapsed: 154, reply: T('Fixed the 14 broken anchors in the API reference and rebuilt the sidebar.', '修好了 API 参考里 14 个失效锚点，并重建了侧边栏。'), updated: -3 });
+    a.updated = 0;
+    at(.2, () => S.move(CX + 240, 300, .01));
+    at(.9, () => S.move(CX + 40, 16, .75));
+    at(2.3, () => S.move(...hvPoint('row1', 60, 0), .5));
+    at(3.4, () => S.move(...hvPoint('row3', 80, 0), .5));
+    at(4.5, () => S.move(...hvPoint('row0', 20, 0), .6));
+    at(6.0, () => S.move(CX + 250, 320, .6));
+  },
+
+  // ——— optional aurora mode: colour spills onto the desktop
+  ambient() {
+    VIEW = { x: CX - 160, y: 0, w: 320, h: 176, z: 1.875 }; DURATION = 12; world.clockScale = 3;
+    world.ambient = true; world.approveInNotch = false;
+    $('screen').classList.add('night');
+    const s = S.session({ project: 'api-server' });
+    at(.4, () => { S.set(s, { state: 'working' }); S.caption(`${esc(T('Aurora mode', '极光模式'))} <small>"ambient": true</small>`, CX, 112); });
+    at(2.0, () => S.set(s, { state: 'tool', tool: 'Read' }));
+    at(3.6, () => S.set(s, { state: 'tool', tool: 'Edit' }));
+    at(5.2, () => S.set(s, { state: 'tool', tool: 'Bash' }));
+    at(6.8, () => S.set(s, { state: 'permission' }));
+    at(8.8, () => S.set(s, { state: 'done' }));
+    at(11.0, () => S.set(s, { state: 'idle' }));
+  },
+
+  // ——— 1280×640 social preview (GitHub → Settings → Social preview)
+  social() {
+    VIEW = { x: CX - 640, y: 0, w: 1280, h: 640 }; DURATION = 3.2; world.clockScale = 1;
+    world.usage = USAGE();
+    S.session({ project: 'api-server', state: 'tool', tool: 'Bash', detail: 'npm run test:e2e -- --shard=2/4', started: -167, updated: 0 });
+    S.session({ project: 'web-app', agent: 'codex', state: 'tool', tool: 'apply_patch', detail: 'src/components/Checkout.tsx', started: -42, updated: -1 });
+    S.session({ project: 'docs-site', state: 'done', elapsed: 154, reply: 'Fixed the 14 broken anchors in the API reference and rebuilt the sidebar.', updated: -3 });
+    S.move(CX + 120, 20, .01);
+    world.cursor.visible = false; V.expanded = true;
+    $('menubar').style.padding = '0 150px 0 152px';   // keep the menu items inside the crop
+    const t = document.createElement('div');
+    t.style.cssText = 'position:absolute;left:0;right:0;top:400px;text-align:center;color:#fff';
+    t.innerHTML = `<div style="display:inline-flex;align-items:center;gap:18px"><img src="../media/logo.svg" style="width:76px;height:76px"><span style="font:700 64px/1 var(--sys);letter-spacing:-1.5px">Notchling</span></div>
+      <div style="margin-top:22px;font:500 25px/1.35 var(--sys);color:rgba(255,255,255,.78)">A notch status indicator for Claude Code and Codex</div>`;
+    $('screen').appendChild(t);
+  },
+
+  // ——— screens without a notch get a small pill in the menu bar
+  pill() {
+    NOTCH = { w: 4, h: 24 };
+    $('menubar').style.height = '24px'; $('menubar').style.fontSize = '13px';
+    VIEW = { x: CX - 160, y: 0, w: 320, h: 176, z: 1.875 }; DURATION = 7; world.clockScale = 3;
+    world.approveInNotch = false;
+    const s = S.session({ project: 'api-server' });
+    at(.5, () => { S.set(s, { state: 'working' }); S.caption(`${esc(T('External display', '外接显示器'))} <small>${esc(T('no notch, still there', '没有刘海也照样显示'))}</small>`, CX, 92); });
+    at(1.8, () => S.set(s, { state: 'tool', tool: 'Read' }));
+    at(3.0, () => S.set(s, { state: 'tool', tool: 'Edit' }));
+    at(4.4, () => S.set(s, { state: 'done' }));
+    at(6.3, () => S.set(s, { state: 'idle' }));
+  },
+};
+
+// ———————————————————————————————————————————————— boot + loop
+(SCENES[SCENE] || SCENES.hero)();
+TIMELINE.sort((a, b) => a[0] - b[0]);
+// the real notch: drawn as a black block that never fades (the plate fades around it)
+if (NOTCH.w > 10) Object.assign($('notchHw').style, { left: CX - NOTCH.w / 2 + 'px', top: 0, width: NOTCH.w + 'px', height: NOTCH.h + 'px', borderRadius: '0 0 10px 10px' });
+const vp = $('viewport');
+SCALE = Number(Q.get('scale')) || (RECORD ? (VIEW.z || 1) : Math.min(innerWidth / VIEW.w, innerHeight / VIEW.h));
+vp.style.width = VIEW.w * SCALE + 'px'; vp.style.height = VIEW.h * SCALE + 'px';
+$('screen').style.transform = `scale(${SCALE}) translate(${-VIEW.x}px, ${-VIEW.y}px)`;
+if (VIEW.h < 300) $('term').hidden = true;
+
+let tlIndex = 0;
+function step(dt) {
+  world.t += dt;
+  while (tlIndex < TIMELINE.length && TIMELINE[tlIndex][0] <= world.t) TIMELINE[tlIndex++][1]();
+  for (let i = timers.length - 1; i >= 0; i--) if (timers[i][0] <= world.t) { timers[i][1](); timers.splice(i, 1); }
+  renderCursor();
+  render(dt);
+  renderTerm();
+  renderCaption();
+}
+window.demo = { step, duration: () => DURATION, view: () => ({ w: Math.round(VIEW.w * SCALE), h: Math.round(VIEW.h * SCALE) }), ready: false };
+
+// wait for the symbol masks so the first frame is complete
+Promise.all(Object.entries(window.SYMBOLS || {}).map(([n, src]) => { const i = new Image(); i.src = src; IMG[n] = i; return i.decode().catch(() => {}); }))
+  .then(() => document.querySelectorAll('img[data-sym]').forEach(e => e.src = tint(e.dataset.sym, '#fff')))
+  .then(() => document.fonts.ready)
+  .then(() => {
+    step(0);
+    window.demo.ready = true;
+    if (RECORD) return;
+    let last = performance.now();
+    function loop(ts) {
+      const dt = Math.min(.05, (ts - last) / 1000); last = ts;
+      if (world.t + dt > DURATION) { location.reload(); return; }
+      step(dt);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  });
+</script>
+</body>
+</html>

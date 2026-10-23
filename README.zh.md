@@ -1,0 +1,222 @@
+<div align="center">
+
+<img src="docs/media/logo.svg" width="112" alt="Notchling">
+
+# Notchling
+
+在 macOS 刘海里显示 Claude Code 和 Codex 的工作状态。
+
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white)](#安装)
+[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-原生-000000?style=flat-square)](#安装)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-支持-D97757?style=flat-square)](#安装)
+[![Codex](https://img.shields.io/badge/Codex%20CLI-支持-10A37F?style=flat-square)](#安装)
+[![License: MIT](https://img.shields.io/badge/license-MIT-30D158?style=flat-square)](LICENSE)
+
+[English](README.md) · **简体中文**
+
+<br>
+
+<img src="docs/media/hero-zh.gif" width="780" alt="Claude Code 工作时刘海变成胶囊，需要授权时弹出卡片，悬停时列出所有会话">
+
+</div>
+
+<br>
+
+我平时会同时开好几个 Claude Code 和 Codex 会话，各占一个终端。它们干几分钟就会停下来要权限，或者已经干完了，我往往要过十来分钟切回去才发现。
+
+所以做了 Notchling，把这些状态放到刘海上。agent 干活时，刘海两边稍微长出一点：左边是图标，表示它在做什么；右边是计时。需要你处理或者干完的时候，会响一声。权限请求直接在刘海里弹出卡片，点一下就能允许或拒绝，不用切走当前窗口。
+
+## 功能
+
+- 显示 agent 当前在做什么：思考、读文件、改文件、跑命令、联网、开子任务、压缩上下文、输出回复，每种都有自己的图标和颜色。
+- 在刘海里回应权限请求：「拒绝」「总是允许」「允许」，或者点「去终端」照原来的方式处理。`AskUserQuestion` 也能在这里答，支持多选和连续几道题。
+- 鼠标移到刘海上，会列出所有会话：项目、状态，以及正在跑的命令或最后一句回复。点一下会话，就会切到它的终端。
+- 卡片底部显示套餐用量：Claude 的 5 小时和每周额度、Codex 的限额，以及各自什么时候重置。
+- 只在两种情况下出声：agent 需要你，或者 agent 干完了。
+- 空闲时 CPU 占用约 0.1%，hook 每个事件大约多花 20 毫秒。
+- 不需要账号，不做统计，自己不联网。所有状态都放在 `~/.config/notchling`。
+
+## 截图
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/states.gif" alt="紧凑胶囊的所有状态"><br>
+所有状态。图标用的是 SF Symbols 和系统自带的动画。
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/approve.gif" alt="在刘海里批准和拒绝两个 agent 的请求"><br>
+两个 agent 同时要权限，第二个会等你处理完第一个。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/question.gif" alt="回答 AskUserQuestion 的单选和多选"><br>
+回答 <code>AskUserQuestion</code>：先一道单选，再一道多选。
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/sessions.gif" alt="悬停刘海查看所有会话和套餐用量"><br>
+鼠标移到刘海上，显示所有会话和套餐用量。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/ambient.gif" alt="极光模式：彩色光从刘海洒出"><br>
+极光模式，默认关闭。打开后刘海下方会透出当前状态的颜色。
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/pill.gif" alt="没有刘海的外接屏上显示小胶囊"><br>
+没有刘海的显示器上，会在菜单栏中间显示一个小胶囊。
+</td>
+</tr>
+</table>
+
+## 安装
+
+需要：
+
+- macOS 14 或更新版本，Apple Silicon（有没有刘海都行）
+- Xcode 命令行工具（`xcode-select --install`）和 `jq`（`brew install jq`）
+- [Claude Code](https://docs.claude.com/en/docs/claude-code)、[Codex CLI](https://github.com/openai/codex) 0.152 以上，或者两个都装
+
+```sh
+git clone https://github.com/senbuilds/notchling.git
+cd notchling
+./install.sh
+```
+
+`install.sh` 会编译 App，复制到 `/Applications`，加一个 LaunchAgent 让它开机启动，再把 hook 登记进去：
+
+| Agent | 文件 | 说明 |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | 装完马上生效。如果你已经配了 statusline，它照常运行，Notchling 只读取其中的用量数据。 |
+| Codex | `~/.codex/hooks.json` | 只在 `~/.codex` 存在时写入。Codex 只运行你信任过的 hook，需要在 Codex 里运行一次 `/hooks`，批准这一项。 |
+
+更新时拉取最新代码，再跑一次 `./install.sh`。它只替换自己的 hook 条目，不会重复添加。加 `--no-codex` 可以跳过 Codex。
+
+卸载运行 `./uninstall.sh`，原来的 statusline 也会恢复。加 `--purge` 会连配置文件一起删除。
+
+## 状态
+
+| 状态 | 图标 | 什么时候出现 |
+|---|---|---|
+| 思考中 | 星光，紫色 | 两次工具调用之间，还没开始输出 |
+| 读取 / 搜索 | 波形，蓝色 | `Read`、`Grep`、`Glob`、`list_dir` 等 |
+| 编辑 | 波形，橙色 | `Edit`、`Write`、`apply_patch` 等 |
+| 执行 | 波形，青色 | `Bash`、`shell`、`exec_command` 等 |
+| 联网 | 波形，靛蓝 | `WebFetch`、`WebSearch` |
+| 子任务 | 波形，粉色 | 子 agent（`Task`、`spawn_agent`） |
+| 整理上下文 | 循环箭头 | 压缩上下文 |
+| 回复中 | 省略号 | 正在输出文字 |
+| **等你授权** | 举手 | 权限请求（响铃，弹出卡片） |
+| **等你回答** | 问号气泡 | `AskUserQuestion`（响铃，弹出卡片） |
+| 工具失败 / 出错 | 红色三角 | 工具报错、限流、认证或账单出错 |
+| **完成** | 绿色对勾 | 这一轮结束（响铃，然后淡出） |
+
+同时有几个会话在跑时，刘海显示最紧急的那个，顺序是：授权、出错、工具调用、回复、思考、完成。
+
+## 配置
+
+配置文件是 `~/.config/notchling.json`。每一项都可以不写，保存后马上生效。
+
+```jsonc
+{
+  "language": "auto",        // "auto" | "en" | "zh"
+  "theme": "system",         // "system"（Apple 深色配色）| "catppuccin"
+  "ambient": false,          // 极光模式
+  "hoverExpand": true,       // 鼠标移上去时显示会话卡片
+  "approveInNotch": true,    // 在卡片里处理权限请求和提问
+  "showUsage": true,         // 卡片底部显示套餐用量
+  "screens": "all",          // "all"（无刘海屏显示小胶囊）| "notch" | "main"
+  "soundEnabled": true,
+  "soundVolume": 0.5,
+
+  // Apple 没有公布刘海的尺寸，下面几项要自己对着屏幕调
+  "heightPadding": 0,        // 比刘海多出的高度（pt）
+  "widthPadding": 0,         // 比刘海多出的宽度（pt）
+  "padOuter": 5,             // 图标和计时到胶囊外边缘的距离
+  "padInner": 2,             // 图标和计时到刘海边缘的距离
+  "plateColor": "#000000"    // 调整时改成 "#BBBBBB"，就能看到真实刘海的位置
+}
+```
+
+想听听两种提示音：`/Applications/Notchling.app/Contents/MacOS/Notchling --test-sound`
+
+## 原理
+
+```
+Claude Code ─┐   hook 事件 JSON                         每个会话一个文件
+             ├──────────────────▶  hook.sh  ─────────▶  ~/.config/notchling/sessions/<id>.json
+Codex ───────┘                       ▲  │                              │ 监听
+                                     │  │ <id>.ask                     ▼
+                           <id>.reply│  └──────────────────────▶  Notchling.app（AppKit + Core Animation）
+                                     └──────────── 你的点击 ─────────────┘
+```
+
+agent 每发生一个事件，就会调用一次 `hooks/hook.sh`。脚本读取事件 JSON，只跑一次 `jq`，然后更新这个会话的状态文件。写文件时加了锁，因为 Claude Code 偶尔会在同一瞬间触发两个事件。脚本总是以 0 退出，所以就算 Notchling 出了问题，agent 也照常工作。
+
+只有权限请求时 hook 会停下来等：它写一个 `.ask` 文件，然后等 App 在你点击后写回 `.reply`。如果你点了「去终端」，5 分钟内没有回应，或者 App 没在运行，hook 就什么都不返回，agent 照常在终端里问你。
+
+App 监听会话目录，进程已经退出的会话会被清掉。它用 transcript 文件的修改时间判断会话是否还活着。胶囊是一个连续曲率圆角的 `CAShapeLayer`，用弹簧动画变形。用量数据有两个来源：Claude Code 发给 statusline 命令的数据（hook 会原样转给你自己的 statusline），以及 `codex app-server`。
+
+## 常见问题
+
+<details>
+<summary><b>hook 会拖慢 agent 吗？</b></summary>
+
+会慢一点。每个事件大约 20 毫秒，主要是 `jq` 的启动时间。一轮对话通常有 25 个左右的事件，加起来大约半秒。子任务事件不调用 `jq`。
+</details>
+
+<details>
+<summary><b>没有刘海的 Mac 或外接显示器能用吗？</b></summary>
+
+能。默认的 `"screens": "all"` 会在每块屏幕上显示。没有刘海的屏幕，会在菜单栏中间显示一个小胶囊。
+</details>
+
+<details>
+<summary><b>胶囊和刘海没对齐。</b></summary>
+
+把 `"plateColor"` 改成 `"#BBBBBB"`，就能看到后面真实的刘海。调整 `heightPadding` 和 `widthPadding`，直到边缘对齐，再把颜色改回黑色。
+</details>
+
+<details>
+<summary><b>Codex 没反应。</b></summary>
+
+Codex 只运行你信任过的 hook。在 Codex 里运行 `/hooks`，批准 Notchling 这一项。每次更新后都要重新批准一次，因为 hook 文件变了。
+</details>
+
+<details>
+<summary><b>我在终端里处理了授权，卡片却没收起来。</b></summary>
+
+正常情况下一两秒内会自己收起。在终端里按 <kbd>Esc</kbd> 拒绝时，Claude Code 不会发出 hook 事件，所以 Notchling 改为观察 transcript：它一有新内容写入，就说明请求已经处理了。
+</details>
+
+<details>
+<summary><b>什么都不显示。</b></summary>
+
+先用 `pgrep -x Notchling` 看它在不在运行。不在的话，用 `log show --last 2m --predicate 'process == "Notchling"'` 查看日志。重新编译后请用 `./install.sh` 重启，不要用 `pkill`，否则 LaunchAgent 会把旧版本重新拉起来。
+</details>
+
+## 开发
+
+```sh
+swift build          # Swift 6，开了严格并发检查；装命令行工具就够了
+./install.sh         # 编译、安装、重启
+CLAUDE_CONFIG_DIR=/tmp/cc ./install.sh   # 用一份临时的 Claude 配置试装
+```
+
+这里的 GIF 不是录屏。[`docs/demo`](docs/demo) 里有一份用网页还原的界面，形状、弹簧参数和配色都和 Swift 代码一致。它用虚拟时钟驱动，逐帧截图后合成 GIF：
+
+```sh
+swift docs/demo/export-symbols.swift     # 把 SF Symbols 导出成本地 PNG（不提交）
+npm i -g playwright-core && brew install gifski
+node docs/demo/record.mjs                # 所有场景 → docs/media/*.gif
+open "docs/demo/index.html?scene=approve&lang=zh"   # 在浏览器里实时预览
+```
+
+## 许可
+
+[MIT](LICENSE) © Sen Hu
+
+<sub>Notchling 是独立项目，与 Anthropic 和 OpenAI 没有关系。Claude 和 Claude Code 是 Anthropic 的商标，Codex 是 OpenAI 的商标。</sub>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3f86"/>
+      <stop offset=".55" stop-color="#1a2456"/>
+      <stop offset="1" stop-color="#0f1430"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy="0" r=".5">
+      <stop offset="0" stop-color="#40c8e0" stop-opacity=".75"/>
+      <stop offset=".6" stop-color="#40c8e0" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#40c8e0" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="sq"><rect x="32" y="32" width="448" height="448" rx="100"/></clipPath>
+  </defs>
+  <g clip-path="url(#sq)">
+    <rect x="32" y="32" width="448" height="448" fill="url(#bg)"/>
+    <!-- light spilling out of the island -->
+    <ellipse cx="256" cy="196" rx="190" ry="120" fill="url(#glow)"/>
+    <!-- the island: top corners flare into the screen edge, squircle bottom -->
+    <path d="M70 32 C86 32 92 40 92 56 V150 C92 182 108 198 140 198 H372 C404 198 420 182 420 150 V56 C420 40 426 32 442 32 Z" fill="#000"/>
+    <!-- waveform (left wing) -->
+    <g fill="#40c8e0">
+      <rect x="128" y="104" width="12" height="36" rx="6"/>
+      <rect x="150" y="84" width="12" height="76" rx="6"/>
+      <rect x="172" y="96" width="12" height="52" rx="6"/>
+      <rect x="194" y="74" width="12" height="96" rx="6"/>
+      <rect x="216" y="100" width="12" height="44" rx="6"/>
+    </g>
+    <!-- done tick (right wing) -->
+    <circle cx="344" cy="122" r="38" fill="#30d158"/>
+    <path d="M326 123 L339 136 L363 108" fill="none" stroke="#000" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- a hint of a desktop below -->
+    <rect x="96" y="300" width="320" height="140" rx="22" fill="#ffffff" fill-opacity=".06"/>
+    <rect x="124" y="334" width="150" height="14" rx="7" fill="#ffffff" fill-opacity=".22"/>
+    <rect x="124" y="362" width="224" height="14" rx="7" fill="#ffffff" fill-opacity=".12"/>
+    <rect x="124" y="390" width="184" height="14" rx="7" fill="#ffffff" fill-opacity=".12"/>
+  </g>
+  <rect x="32.5" y="32.5" width="447" height="447" rx="99.5" fill="none" stroke="#fff" stroke-opacity=".12"/>
+</svg>

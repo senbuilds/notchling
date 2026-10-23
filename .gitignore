@@ -1,0 +1,11 @@
+# build products — install.sh regenerates them
+build/
+.build/
+.swiftpm/
+*.xcodeproj
+.DS_Store
+
+# demo page: SF Symbols are exported locally and may not be redistributed
+docs/demo/symbols/
+docs/demo/stills/
+docs/demo/node_modules
