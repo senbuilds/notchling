@@ -35,6 +35,7 @@ struct SessionState: Decodable {
     var prompt = ""           // the turn's prompt, one line
     var reply = ""            // the last finished turn's answer (Stop's last_assistant_message)
     var agents = 0            // filled in by Monitor from the marker directory
+    var title = ""            // the session's own name (Claude app / `/rename`), filled in by Monitor
     var id = ""               // session id = file name, filled in by Monitor
 
     private enum K: String, CodingKey {
@@ -64,6 +65,9 @@ struct SessionState: Decodable {
 /// One line in the expanded card's session list.
 struct SessionRow: Equatable, Identifiable {
     var id: String
+    /// The session's own title when it has one — two sessions in the same
+    /// folder otherwise both read as that folder.
+    var title: String = ""
     var phase: Phase
     var label: String
     var accent: NSColor
@@ -81,6 +85,8 @@ struct SessionRow: Equatable, Identifiable {
 struct Display: Equatable {
     var phase: Phase = .idle
     var label = ""
+    /// The same state in English, for the island pill.
+    var labelEN = ""
     var accent: NSColor = .white
     var startedAt: Date? = nil
     var elapsed = 0
@@ -91,12 +97,20 @@ struct Display: Equatable {
     var project = ""
     var detail = ""
     var pid: Int32 = 0
+    var id = ""
+    /// The next most important active session, for the detached circle.
+    var second: Phase = .idle
+    var secondAccent: NSColor = .white
+    var secondPid: Int32 = 0
+    var secondAgent = "claude"
+    var secondId = ""
 
     static func == (a: Display, b: Display) -> Bool {
-        a.phase == b.phase && a.label == b.label && a.accent == b.accent
+        a.phase == b.phase && a.label == b.label && a.labelEN == b.labelEN && a.accent == b.accent
             && a.startedAt == b.startedAt && a.elapsed == b.elapsed && a.steps == b.steps
             && a.agents == b.agents && a.sessions == b.sessions && a.agent == b.agent
             && a.project == b.project && a.detail == b.detail && a.pid == b.pid
+            && a.second == b.second && a.secondAccent == b.secondAccent && a.secondPid == b.secondPid && a.secondAgent == b.secondAgent && a.secondId == b.secondId && a.id == b.id
     }
 }
 
@@ -320,6 +334,7 @@ final class Monitor {
 
             s.agents = countAgents(for: f)
             s.id = f.deletingPathExtension().lastPathComponent
+            s.title = TitleCache.shared.title(transcript: s.transcript)
             sessions.append(s)
         }
         publishRows(sessions, pending)
@@ -327,9 +342,10 @@ final class Monitor {
         var d = Display()
         d.sessions = sessions.filter { $0.state != "idle" && $0.state != "done" }.count
 
-        func fill(_ s: SessionState, _ phase: Phase, _ label: String, _ color: NSColor) {
+        func fill(_ s: SessionState, _ phase: Phase, _ label: () -> String, _ color: NSColor) {
             d.phase = phase
-            d.label = label
+            d.label = label()
+            d.labelEN = L10n.english(label)
             d.accent = color
             d.startedAt = Date(timeIntervalSince1970: s.started)
             d.steps = s.steps
@@ -338,34 +354,46 @@ final class Monitor {
             d.project = s.project
             d.detail = s.detail
             d.pid = s.pid
+            d.id = s.id
         }
 
         let th = Theme.current
         // Priority: the more it needs *you*, the earlier it wins.
         if let s = sessions.first(where: { $0.state == "permission" }) {
-            fill(s, .permission, L10n.t(.permission), th.permission)
+            fill(s, .permission, { L10n.t(.permission) }, th.permission)
+            d.labelEN = "Approve?"      // the pill's word; "Needs approval" widened it too much (Sen 2026-12-03)
         } else if let s = sessions.first(where: { $0.state == "question" }) {
-            fill(s, .question, L10n.t(.question), th.permission)
+            fill(s, .question, { L10n.t(.question) }, th.permission)
         } else if let s = sessions.first(where: { $0.state == "error" }) {
-            fill(s, .error, errorLabel(s.detail), th.error)
+            fill(s, .error, { errorLabel(s.detail) }, th.error)
         } else if let s = sessions.first(where: { $0.state == "failed" }) {
-            fill(s, .failed, L10n.t(.toolFailed), th.error)
+            fill(s, .failed, { L10n.t(.toolFailed) }, th.error)
         } else if let s = sessions.first(where: { $0.state == "compacting" }) {
-            fill(s, .compacting, L10n.t(.compacting), th.compacting)
+            fill(s, .compacting, { L10n.t(.compacting) }, th.compacting)
         } else if let s = sessions.first(where: { $0.state == "tool" }) {
-            let (label, color) = describe(tool: s.tool)
-            fill(s, .tool, label, color)
+            let color = describe(tool: s.tool).1
+            fill(s, .tool, { describe(tool: s.tool).0 }, color)
         } else if let s = sessions.first(where: { $0.state == "streaming" }) {
-            fill(s, .streaming, L10n.t(.streaming), th.streaming)
+            fill(s, .streaming, { L10n.t(.streaming) }, th.streaming)
         } else if let s = sessions.first(where: { $0.state == "working" }) {
-            fill(s, .working, L10n.t(.thinking), th.thinking)
+            fill(s, .working, { L10n.t(.thinking) }, th.thinking)
         } else if let s = sessions.filter({ $0.state == "done" }).max(by: { $0.updated < $1.updated }),
                   now.timeIntervalSince1970 - s.updated < doneHold {
             // Show "done" for a few seconds after the most recent completion.
             // Computed from the file's own timestamp — a cached deadline here
             // once swallowed every second session's completion.
-            fill(s, .done, L10n.t(.done), th.done)
+            fill(s, .done, { L10n.t(.done) }, th.done)
             d.elapsed = Int(s.elapsed)
+        }
+
+        // rows are already ranked by how much they need you
+        if d.phase != .idle,
+           let r = rows.first(where: { $0.id != d.id && $0.phase != .idle && $0.phase != .done }) {
+            d.second = r.phase
+            d.secondAccent = r.accent
+            d.secondPid = r.pid
+            d.secondAgent = r.agent
+            d.secondId = r.id
         }
 
         if d.phase == .working, display.phase == .tool {
@@ -408,7 +436,7 @@ final class Monitor {
         }
         let built = sessions.map { s -> SessionRow in
             let (phase, label, color) = classify(s)
-            return SessionRow(id: s.id, phase: phase, label: label, accent: color, agent: s.agent,
+            return SessionRow(id: s.id, title: s.title, phase: phase, label: label, accent: color, agent: s.agent,
                               project: s.project, detail: s.detail, prompt: s.prompt, reply: s.reply,
                               started: s.started, elapsed: s.elapsed, updated: s.updated, pid: s.pid)
         }.sorted {
@@ -419,5 +447,40 @@ final class Monitor {
             asks = pending
             onSessions?()
         }
+    }
+}
+
+/// Session titles live in the transcript as `{"type":"custom-title",
+/// "customTitle":…}` lines (the Claude app's name for the session, or
+/// `/rename`). Transcripts run to megabytes, so read each one once and then
+/// only what was appended since.
+@MainActor
+final class TitleCache {
+    static let shared = TitleCache()
+    private var seen: [String: (offset: UInt64, title: String)] = [:]
+    private let marker = Data(#""type":"custom-title""#.utf8)
+
+    func title(transcript path: String) -> String {
+        guard !path.isEmpty, let h = FileHandle(forReadingAtPath: path) else { return "" }
+        defer { try? h.close() }
+        var entry = seen[path] ?? (0, "")
+        let end = (try? h.seekToEnd()) ?? 0
+        if end < entry.offset { entry = (0, "") }          // rewritten
+        guard end > entry.offset else { return entry.title }
+        try? h.seek(toOffset: entry.offset)
+        let chunk = h.readDataToEndOfFile()
+        // Only whole lines: a half-written last line is read again next time.
+        let usable = chunk.lastIndex(of: 0x0A).map { chunk[..<chunk.index(after: $0)] } ?? Data()
+        if let r = usable.range(of: marker, options: .backwards) {
+            let lineStart = usable[..<r.lowerBound].lastIndex(of: 0x0A).map { usable.index(after: $0) } ?? usable.startIndex
+            let lineEnd = usable[r.upperBound...].firstIndex(of: 0x0A) ?? usable.endIndex
+            if let obj = try? JSONSerialization.jsonObject(with: usable[lineStart..<lineEnd]) as? [String: Any],
+               let t = obj["customTitle"] as? String, !t.isEmpty {
+                entry.title = t
+            }
+        }
+        entry.offset += UInt64(usable.count)
+        seen[path] = entry
+        return entry.title
     }
 }

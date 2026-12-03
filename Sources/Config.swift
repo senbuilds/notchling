@@ -17,6 +17,29 @@ struct Config {
     /// while calibrating and the physical notch shows through as a darker block.
     var plateColor = "#000000"
 
+    // — Dynamic-Island screens (narrow camera cutout) —
+    /// "auto" tells notch from island by the cutout's width; "notch" / "island" force one.
+    var cutout = "auto"
+    /// Gap between the screen's top edge and the floating pill, and between
+    /// the pill and the menu bar's bottom. Measured off macOS's own island pill
+    /// (Mac17,13, 40 pt menu bar): top 6.5, bottom 0.5 → 33 pt tall.
+    var islandTopGap: CGFloat = 6.5
+    var islandBottomGap: CGFloat = 0.5
+    /// Pill height; nil = menu bar height − both gaps.
+    var islandHeight: CGFloat? = nil
+    /// The keyline round the island shapes. macOS draws its own only where the
+    /// pill meets dark content (2.5 pt of RGB 56 on black — next to no contrast,
+    /// so it reads as a hairline). Ours is always on, over the brighter menu
+    /// bar, so the same 2.5 pt looked heavy: 1 pt of white 16 % reads the same.
+    var keylineWidth: CGFloat = 1
+    var keylineAlpha: CGFloat = 0.16
+    /// "system" = that grey, breathing in brightness; "state" = tinted with the
+    /// state's colour (WidgetKit keylineTint).
+    var keylineTint = "system"
+    /// Look for macOS's own Live Activity in the island (Now Playing, iPhone
+    /// activities) and step aside into the circle beside it. Needs Screen Recording.
+    var detectSystemIsland = true
+
     // — look —
     /// Aurora mode: coloured glow spilling under the capsule onto the desktop,
     /// plus the sweeping beam and the completion ripple. Set false for the
@@ -64,6 +87,14 @@ struct Config {
         if let v = num("padOuter")        { c.padOuter = v }
         if let v = num("padInner")        { c.padInner = v }
         if let v = obj["plateColor"] as? String   { c.plateColor = v }
+        if let v = obj["cutout"] as? String       { c.cutout = v }
+        if let v = num("islandTopGap")    { c.islandTopGap = v }
+        if let v = num("islandBottomGap") { c.islandBottomGap = v }
+        if let v = num("keylineWidth")    { c.keylineWidth = v }
+        if let v = num("keylineAlpha")    { c.keylineAlpha = v }
+        if let v = obj["keylineTint"] as? String  { c.keylineTint = v }
+        if let v = num("islandHeight")    { c.islandHeight = v }
+        if let v = obj["detectSystemIsland"] as? Bool { c.detectSystemIsland = v }
         if let v = obj["ambient"] as? Bool        { c.ambient = v }
         if let v = obj["glowRampSeconds"] as? Double { c.glowRampSeconds = v }
         if let v = num("glowMaxBoost")    { c.glowMaxBoost = v }
@@ -89,5 +120,5 @@ struct Config {
 }
 
 enum Version {
-    static let string = "2.1.0"
+    static let string = "2.2.0"
 }

@@ -25,7 +25,7 @@ struct Theme {
     }
 
     static let system = Theme(
-        thinking:   rgb(191, 90, 242),   // systemPurple (dark)
+        thinking:   rgb(255, 172, 38),   // LED amber, after the dot-matrix "Thinking" badge
         streaming:  rgb(64, 200, 224),   // systemTeal
         reading:    rgb(10, 132, 255),   // systemBlue
         editing:    rgb(255, 159, 10),   // systemOrange

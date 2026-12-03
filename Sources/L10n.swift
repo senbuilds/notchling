@@ -10,10 +10,23 @@ enum L10n {
              done, error, rateLimited, authFailed, billing, maxOutput, serverError,
              interrupted, steps, sessions, subagents, claudeCode, codex,
              question, idleState, allow, always, deny, terminal, submit, more,
-             fiveHour, week, resets, noSessions, next, reply, edit, nothingYet
+             fiveHour, week, resets, noSessions, next, reply, edit, nothingYet,
+             claudeUsageMissing
+    }
+
+    /// Set while `english { … }` runs.
+    private static var forceEnglish = false
+
+    /// Evaluate `f` with English strings whatever the language — the island's
+    /// one-word state ("Thinking"), after the dot-matrix badge.
+    static func english<T>(_ f: () -> T) -> T {
+        forceEnglish = true
+        defer { forceEnglish = false }
+        return f()
     }
 
     static var isChinese: Bool {
+        if forceEnglish { return false }
         switch Config.shared.language {
         case "zh", "zh-Hans", "zh-Hant": return true
         case "en": return false
@@ -43,6 +56,7 @@ enum L10n {
         .deny: "Deny", .terminal: "In terminal", .submit: "Submit", .more: "+%d waiting",
         .fiveHour: "5h", .week: "Week", .resets: "resets %@", .noSessions: "No agent sessions",
         .next: "Next", .reply: "Reply", .edit: "Edit", .nothingYet: "—",
+        .claudeUsageMissing: "Claude usage updates only while Claude Code runs in a terminal",
     ]
 
     private static let zh: [Key: String] = [
@@ -59,5 +73,6 @@ enum L10n {
         .deny: "拒绝", .terminal: "去终端", .submit: "提交", .more: "还有 %d 个在等",
         .fiveHour: "5 小时", .week: "本周", .resets: "%@ 后重置", .noSessions: "没有会话",
         .next: "下一题", .reply: "回复", .edit: "编辑", .nothingYet: "—",
+        .claudeUsageMissing: "Claude 用量只在终端里运行 Claude Code 时更新",
     ]
 }

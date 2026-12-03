@@ -15,6 +15,8 @@ final class CardModel: ObservableObject {
     @Published var claude = PlanUsage()
     @Published var codex = PlanUsage()
     @Published var now = Date()
+    /// Hovering one island shape shows that one session only (nil = all).
+    @Published var focus: String?
 
     /// Clicked answers vanish at once; the hook deletes the file a beat later.
     private var answered: Set<String> = []
@@ -140,6 +142,13 @@ struct CardView: View {
                 switch ask.kind {
                 case .permission: PermissionCard(ask: ask, waiting: model.asks.count - 1, model: model)
                 case .question:   QuestionCard(ask: ask, waiting: model.asks.count - 1, model: model)
+                }
+            } else if let id = model.focus, let row = model.rows.first(where: { $0.id == id }) {
+                SessionRowView(row: row, now: model.now, full: true) { model.onOpenSession?(row) }
+                // Only this session's own agent: a Claude card never shows Codex's plan.
+                if Config.shared.showUsage {
+                    Rectangle().fill(S.ink(0.08)).frame(height: 1)
+                    UsageView(model: model, only: row.agent)
                 }
             } else {
                 SessionList(model: model)
@@ -363,6 +372,8 @@ private struct SessionList: View {
 private struct SessionRowView: View {
     let row: SessionRow
     let now: Date
+    /// One session on its own: no line limits, and what it was asked as well.
+    var full = false
     let action: () -> Void
     @State private var hover = false
 
@@ -388,21 +399,30 @@ private struct SessionRowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Circle().fill(Color(nsColor: row.accent)).frame(width: 6, height: 6)
-                    Text(row.project.isEmpty ? L10n.t(.nothingYet) : row.project)
+                    Text(!row.title.isEmpty ? row.title : row.project.isEmpty ? L10n.t(.nothingYet) : row.project)
                         .font(S.title).foregroundStyle(S.ink(0.92)).lineLimit(1)
-                    Text(agentName(row.agent)).font(S.small).foregroundStyle(S.ink(0.38)).lineLimit(1)
+                    Text([row.title.isEmpty ? "" : row.project, agentName(row.agent)].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(S.small).foregroundStyle(S.ink(0.38)).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(row.label).font(S.small)
                         .foregroundStyle(active || row.phase == .done ? Color(nsColor: row.accent) : S.ink(0.4))
+                        .modifier(Shimmer(on: active))
                     if !time.isEmpty {
                         Text(time).font(S.digits).foregroundStyle(S.ink(0.5))
                     }
+                }
+                if full, !row.prompt.isEmpty, secondLine?.0 != row.prompt {
+                    Text(row.prompt)
+                        .font(S.body).foregroundStyle(S.ink(0.85))
+                        .lineLimit(2).truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 13)
                 }
                 if let (text, mono) = secondLine {
                     Text(text)
                         .font(mono ? S.mono : S.body)
                         .foregroundStyle(S.ink(mono ? 0.5 : 0.62))
-                        .lineLimit(mono ? 1 : 3).truncationMode(mono ? .middle : .tail)
+                        .lineLimit(mono ? (full ? 2 : 1) : (full ? 6 : 3)).truncationMode(mono ? .middle : .tail)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 13)
                 }
@@ -418,15 +438,56 @@ private struct SessionRowView: View {
     }
 }
 
+/// A band of light sweeping across the label while the session works — the
+/// "Thinking" shimmer of the dot-matrix badge.
+private struct Shimmer: ViewModifier {
+    let on: Bool
+    @State private var x: CGFloat = -1
+
+    func body(content: Content) -> some View {
+        if on, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            content
+                .overlay(
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, .white.opacity(0.75), .clear],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.6)
+                            .offset(x: x * g.size.width * 1.3 + g.size.width * 0.2)
+                            .blendMode(.plusLighter)
+                    }
+                    .mask(content)
+                    .allowsHitTesting(false)
+                )
+                .onAppear {
+                    withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { x = 1 }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - Plan usage
 
 private struct UsageView: View {
     @ObservedObject var model: CardModel
+    /// "claude" / "codex": that agent's plan only; nil: every plan we have.
+    var only: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !model.claude.isEmpty { UsageLine(name: "Claude", usage: model.claude, now: model.now) }
-            if !model.codex.isEmpty  { UsageLine(name: "Codex",  usage: model.codex,  now: model.now) }
+            if only == nil || only == "claude" {
+                if !model.claude.isEmpty {
+                    UsageLine(name: "Claude", usage: model.claude, now: model.now)
+                } else if only == "claude" {
+                    // The Claude app's sessions never run statusLine, the only
+                    // place Claude Code hands out its plan usage.
+                    Text(L10n.t(.claudeUsageMissing)).font(S.small).foregroundStyle(S.ink(0.38))
+                }
+            }
+            if only == nil || only == "codex" {
+                if !model.codex.isEmpty { UsageLine(name: "Codex", usage: model.codex, now: model.now) }
+            }
         }
     }
 }

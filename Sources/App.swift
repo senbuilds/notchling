@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let m = Monitor()
         m.onChange = { [weak self] d in
+            SystemIslandProbe.shared.wanted = d.phase != .idle
             self?.views.forEach { $0.render(d) }
             self?.recheckMouse()
         }
@@ -84,12 +85,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.onSessions = { [weak self, weak m] in
             guard let self, let m else { return }
             self.model.rows = m.rows
+            SystemIslandProbe.shared.wanted = m.display.phase != .idle
             self.model.setAsks(m.asks)
             self.views.forEach { $0.cardChanged() }
             self.recheckMouse()
         }
         monitor = m
         m.onSessions?()     // the first scan ran inside Monitor.init, before this callback existed
+        // Same for the probe: launched with a session already running (after a
+        // reboot, say) and nothing changing, onChange never fires — it must
+        // start from the state as it is now, not wait for the next change.
+        SystemIslandProbe.shared.wanted = m.display.phase != .idle
 
         model.onOpenSession = { row in
             if row.pid > 0 { _ = ProcessTree.activateOwner(of: row.pid) }
@@ -107,15 +113,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         UsageStore.shared.start()
 
+        SystemIslandProbe.shared.onChange = { [weak self] in self?.placeAroundSystemIsland() }
         build()
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.build() }
+            MainActor.assumeIsolated {
+                self?.build()
+                SystemIslandProbe.shared.screensChanged()
+            }
         }
 
+        // Debug: NOTCHLING_HOVER_PATH="x,y;x,y;…" (screen points, origin bottom-left)
+        // walks the hover code along those points, ~0.04 s apart, ignoring the
+        // real mouse — the same path as real hovering, without touching it.
+        if let spec = ProcessInfo.processInfo.environment["NOTCHLING_HOVER_PATH"] {
+            let pts = spec.split(separator: ";").compactMap { p -> NSPoint? in
+                let c = p.split(separator: ",").compactMap { Double($0) }
+                return c.count == 2 ? NSPoint(x: c[0], y: c[1]) : nil
+            }
+            fakeMouse = true
+            for (i, pt) in pts.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(i) * 0.04) { [weak self] in
+                    MainActor.assumeIsolated { self?.fakePoint = pt; self?.hover(at: pt) }
+                }
+            }
+            return
+        }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
             MainActor.assumeIsolated { self?.hover(at: NSEvent.mouseLocation) }
         } { mouseMonitors.append(g) }
@@ -128,7 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Hover / click
 
     /// The capsule moved or changed size under a still mouse.
-    private func recheckMouse() { hover(at: NSEvent.mouseLocation) }
+    private func recheckMouse() { hover(at: fakeMouse ? fakePoint : NSEvent.mouseLocation) }
+    private var fakeMouse = false
+    private var fakePoint = NSPoint(x: -1, y: -1)
 
     private func hover(at p: NSPoint) {
         for island in islands { hover(island, at: p) }
@@ -138,6 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = island.panel, view = island.view
         let onScreen = panel.convertToScreen(view.convert(view.capsuleRect, to: nil))
         let inside = onScreen.insetBy(dx: -6, dy: -6).contains(p)
+        if inside {
+            view.hoverMoved(to: view.convert(panel.convertPoint(fromScreen: p), from: nil))
+        }
         // Take the mouse only where we actually draw — the panel is far bigger
         // than the capsule, and an approval card that opened on its own must not
         // swallow clicks meant for the window under it.
@@ -177,6 +208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setExpanded(_ island: Island, _ on: Bool) {
+        // Debug hover (NOTCHLING_FORCE_HOVER) stays open whatever the mouse does.
+        if !on, ProcessInfo.processInfo.environment["NOTCHLING_FORCE_HOVER"] != nil { return }
         island.collapseWork?.cancel()
         island.collapseWork = nil
         let view = island.view
@@ -204,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated {
                     Config.load()
                     self?.build()
+                    SystemIslandProbe.shared.reschedule()
                     self?.configSource?.cancel()
                     self?.configSource = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -262,18 +296,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             styleMask: [.borderless, .nonactivatingPanel, .utilityWindow, .hudWindow],
             backing: .buffered, defer: false)
 
-        let v = IslandView(notchSize: screen.notchSize, model: model)
+        let v = IslandView(notchSize: screen.notchSize, shape: screen.shape, model: model)
         v.frame = NSRect(origin: .zero, size: size)
         v.onClick = { [weak v] in
             guard let d = v?.current, d.pid > 0 else { return }
             _ = ProcessTree.activateOwner(of: d.pid)
         }
+        v.onBubbleClick = { [weak v] primary in
+            guard let d = v?.current else { return }
+            let pid = primary ? d.pid : d.secondPid
+            if pid > 0 { _ = ProcessTree.activateOwner(of: pid) }
+        }
         p.contentView = v
-        p.setFrameOrigin(NSPoint(x: screen.frame.midX - size.width / 2,
+        // Debug: NOTCHLING_PREVIEW_DX=<pt> draws everything shifted sideways, to
+        // look at the pill while macOS's own island sits on the camera.
+        let dx = CGFloat(Double(ProcessInfo.processInfo.environment["NOTCHLING_PREVIEW_DX"] ?? "") ?? 0)
+        p.setFrameOrigin(NSPoint(x: screen.frame.midX - size.width / 2 + dx,
                                  y: screen.frame.maxY - size.height))
         p.orderFrontRegardless()
 
         if let d = monitor?.display { v.render(d) }
-        return Island(panel: p, view: v)
+        let island = Island(panel: p, view: v)
+        place(island, on: screen)
+        return island
+    }
+
+    /// Tell each island view where macOS's own pill is, in its own coordinates.
+    private func placeAroundSystemIsland() {
+        for island in islands {
+            guard let screen = island.panel.screen else { continue }
+            place(island, on: screen)
+        }
+        recheckMouse()
+    }
+
+    private func place(_ island: Island, on screen: NSScreen) {
+        guard island.view.shape.kind == .island else { return }
+        let x0 = island.panel.frame.minX
+        island.view.systemSpan = SystemIslandProbe.shared.span(for: screen)
+            .map { ($0.lowerBound - x0) ... ($0.upperBound - x0) }
     }
 }

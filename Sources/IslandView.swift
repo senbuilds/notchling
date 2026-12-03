@@ -15,6 +15,14 @@ import QuartzCore
 final class IslandView: NSView {
 
     private let notchSize: CGSize
+    /// What the camera looks like on this screen; `.island` switches the whole
+    /// drawing to the floating-pill layout (see Island.swift).
+    let shape: ScreenShape
+    private var isIsland: Bool { shape.kind == .island }
+    /// Where macOS's own island pill is (view x-range), or nil when it's free.
+    var systemSpan: ClosedRange<CGFloat>? {
+        didSet { if systemSpan != oldValue { render(current) } }
+    }
 
     /// Layer-hosting child holding every CALayer; the icon is a sibling
     /// NSImageView so it can use the system's symbol effects.
@@ -25,7 +33,29 @@ final class IslandView: NSView {
     private let ripple2 = CAShapeLayer()
     private let beam    = CAGradientLayer()  // ambient: sweeping highlight under the edge
     private let plate   = CAShapeLayer()
+    private let bubble  = CAShapeLayer()     // island: the detached minimal circle
+    private let sheet   = CAShapeLayer()     // island: a card dropped from the circle
+    /// The mouse is on the circle (true) or the pill (false); the card follows it.
+    private(set) var hoverOnBubble = false
+    private var pillRect = CGRect.zero
+    private let bubbleIcon = IconView(frame: .zero)
+    private let glyph = AgentGlyph(frame: .zero)        // island: the agent's own spinner
+    private let bubbleGlyph = AgentGlyph(frame: .zero)
+    /// Island keyline: the thin border Apple draws round a Live Activity in the
+    /// Dynamic Island, tinted per HIG/WidgetKit `keylineTint` — here with the
+    /// state's colour, breathing. One per shape, morphing with it.
+    private let keyline = CAShapeLayer(), bubbleKeyline = CAShapeLayer(), sheetKeyline = CAShapeLayer()
+    private var keylineWidth: CGFloat { Config.shared.keylineWidth }
+    private(set) var bubbleRect = CGRect.zero
+    private var bubbleIsPrimary = false
     private let timer   = CATextLayer()
+    /// Island: the state in words beside the camera, a band of light sweeping
+    /// through it — the "Thinking" badge's text. `statusHot` is the lit copy,
+    /// shown only under the moving mask.
+    private let statusText = CATextLayer()
+    private let statusHot  = CATextLayer()
+    private let statusMask = CAGradientLayer()
+    private static let statusFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
     private let icon    = IconView(frame: .zero)
     private let model: CardModel
     private let card: CardHostingView
@@ -42,13 +72,43 @@ final class IslandView: NSView {
 
     /// The mouse is on the capsule.
     var expanded = false {
-        didSet { if expanded != oldValue { render(current) } }
+        didSet {
+            guard expanded != oldValue else { return }
+            if !expanded { hoverOnBubble = false }
+            syncFocus()
+            render(current)
+        }
+    }
+
+    /// Which shape the mouse is on. Inside the dropped card it stays as it was.
+    func hoverMoved(to p: CGPoint) {
+        guard isIsland else { return }
+        let next: Bool
+        if bubbleRect != .zero, bubbleRect.insetBy(dx: -4, dy: -4).contains(p) { next = true }
+        else if pillRect != .zero, pillRect.contains(p) { next = false }
+        else { return }
+        guard next != hoverOnBubble else { return }
+        hoverOnBubble = next
+        syncFocus()
+        if expanded { render(current) }
+    }
+
+    /// Island: the hovered shape's own session, not the whole list.
+    private func syncFocus() {
+        var f: String? = nil
+        if isIsland, expanded, current.phase != .idle {
+            f = hoverOnBubble && !bubbleIsPrimary ? current.secondId : current.id
+        }
+        if f != model.focus { model.focus = f }
     }
     var onClick: (() -> Void)?
+    /// true = the circle stands for the shown session, false = the second one.
+    var onBubbleClick: ((Bool) -> Void)?
 
     /// Card showing: on hover when there is something to show, and always while
     /// an agent waits for an answer.
     var showCard: Bool {
+        ProcessInfo.processInfo.environment["NOTCHLING_FORCE_CARD"] == "1" ||
         !model.asks.isEmpty || (expanded && Config.shared.hoverExpand && model.hasContent)
     }
 
@@ -64,14 +124,25 @@ final class IslandView: NSView {
 
     private static let timerFont  = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
 
-    init(notchSize: CGSize, model: CardModel) {
+    init(notchSize: CGSize, shape: ScreenShape, model: CardModel) {
         self.notchSize = notchSize
+        self.shape = shape
         self.model = model
         self.card = CardHostingView(rootView: CardView(model: model))
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
         setup()
+        // Debug: NOTCHLING_FORCE_HOVER=pill|bubble opens that shape's card.
+        if let f = ProcessInfo.processInfo.environment["NOTCHLING_FORCE_HOVER"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.hoverOnBubble = f == "bubble"
+                    self.expanded = true
+                }
+            }
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -79,6 +150,10 @@ final class IslandView: NSView {
     /// The compact row jumps to the shown session's terminal; the card handles its own clicks.
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
+        if isIsland, bubbleRect.contains(p) {
+            onBubbleClick?(bubbleIsPrimary)
+            return
+        }
         if capsuleRect.contains(p), p.y >= bounds.maxY - notchSize.height { onClick?() }
     }
 
@@ -106,8 +181,21 @@ final class IslandView: NSView {
             root.addSublayer(r)
         }
 
+        // Under the plates and twice as wide: the inner half is covered by the
+        // black fill, so exactly `keylineWidth` shows outside the shape.
+        for k in [keyline, bubbleKeyline, sheetKeyline] {
+            k.fillColor = nil
+            k.opacity = 0
+            root.addSublayer(k)
+        }
         plate.fillColor = Config.shared.plateNSColor.cgColor
         root.addSublayer(plate)
+        bubble.fillColor = Config.shared.plateNSColor.cgColor
+        bubble.opacity = 0
+        root.addSublayer(bubble)
+        sheet.fillColor = Config.shared.plateNSColor.cgColor
+        sheet.opacity = 0
+        root.addSublayer(sheet)
 
         beam.startPoint = CGPoint(x: 0, y: 0.5)
         beam.endPoint   = CGPoint(x: 1, y: 0.5)
@@ -130,8 +218,33 @@ final class IslandView: NSView {
             root.addSublayer(l)
         }
 
+        for t in [statusText, statusHot] {
+            t.contentsScale = scale
+            t.font = Self.statusFont
+            t.fontSize = Self.statusFont.pointSize
+            t.alignmentMode = .right
+            t.truncationMode = .none
+            t.opacity = 0
+            root.addSublayer(t)
+        }
+        statusText.foregroundColor = NSColor.white.withAlphaComponent(0.55).cgColor
+        statusHot.shadowOffset = .zero
+        statusHot.shadowRadius = 4
+        statusHot.shadowOpacity = 0.9
+        statusMask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        statusMask.startPoint = CGPoint(x: 0, y: 0.5)
+        statusMask.endPoint = CGPoint(x: 1, y: 0.5)
+        statusMask.locations = [-0.5, -0.25, 0]
+        statusHot.mask = statusMask
+
         icon.alphaValue = 0
         addSubview(icon)
+        bubbleIcon.alphaValue = 0
+        addSubview(bubbleIcon)
+        for g in [glyph, bubbleGlyph] {
+            g.alphaValue = 0
+            addSubview(g)
+        }
 
         card.alphaValue = 0
         card.isHidden = true
@@ -181,6 +294,7 @@ final class IslandView: NSView {
     }
 
     private func width(_ d: Display) -> CGFloat {
+        if isIsland { return islandWing(d) * 2 + shape.cutoutWidth }
         let w = wings(d, card: showCard)
         return notchSize.width + w.left + w.right
     }
@@ -198,6 +312,7 @@ final class IslandView: NSView {
     func tick() {
         if showCard { model.now = Date() }
         guard current.phase != .idle else { return }
+        if isIsland { return }      // no clock on the island: the state is in words
         let widthChanged = abs(width(current) - lastWidth) > 0.5
         let boostChanged = abs(intensity(for: current) - lastBoost) > 0.03
         if widthChanged || boostChanged {
@@ -220,6 +335,7 @@ final class IslandView: NSView {
     }
 
     func render(_ d: Display) {
+        if isIsland { renderIsland(d); return }
         let prev = current
         current = d
 
@@ -598,5 +714,387 @@ final class IslandView: NSView {
                           provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         if let img { auraCache[key] = img }
         return img
+    }
+
+    // MARK: - Dynamic Island layout
+
+    /// Content ↔ the pill's round end, as macOS places its Now Playing art
+    /// and waveform (11.5 pt in a 33 pt pill).
+    private var islandEnd: CGFloat { shape.pillHeight * 11.5 / 33 }
+    /// Room between content and the camera cutout. macOS keeps ~7.5 pt; the
+    /// hardware pill's round ends also draw over the cutout's square box, so
+    /// 1 pt let it bite into the clock's first digit.
+    private var islandPad: CGFloat { 6 }
+
+    /// Both wings the same width as macOS's own compact pill (36.75 pt), so the
+    /// two read as one object; wider only when the clock needs it (10:00+).
+    private func islandWing(_ d: Display) -> CGFloat {
+        max(shape.systemWing, islandEnd + max(glyphSide, textWidth(d.labelEN, Self.statusFont)) + islandPad)
+    }
+    /// The dot matrix's side.
+    private let glyphSide: CGFloat = 20
+
+    /// Spring the layer to `path` — only when the target moved, see render().
+    private func morph(_ layer: CAShapeLayer, to path: CGPath, from: CGPath? = nil, soft: Bool) {
+        if reduceMotion {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.2)
+            layer.path = path
+            CATransaction.commit()
+            return
+        }
+        let anim = CASpringAnimation(keyPath: "path")
+        anim.damping = soft ? 22 : 34
+        anim.stiffness = soft ? 240 : 520
+        anim.mass = 1
+        anim.duration = anim.settlingDuration
+        anim.fromValue = from ?? layer.presentation()?.path ?? layer.path
+        anim.toValue = path
+        layer.add(anim, forKey: "path")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.path = path
+        CATransaction.commit()
+    }
+
+    /// The keyline: macOS's own island border (2.5 pt, white 22 %), breathing
+    /// in brightness when `ambient` is on — slow while it works, a heartbeat
+    /// when it needs you, one flash when done. `keylineTint: "state"` tints it.
+    private func renderKeyline(_ k: CAShapeLayer, phase: Phase, color: NSColor, on: Bool) {
+        let cfg = Config.shared
+        let base = cfg.keylineAlpha
+        let hue: NSColor = cfg.keylineTint == "state" && phase != .idle ? color : .white
+        func ink(_ a: CGFloat) -> CGColor {
+            hue == .white ? NSColor(white: 1, alpha: min(1, a)).cgColor
+                          : hue.withAlphaComponent(min(1, a * 3)).cgColor
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        k.lineWidth = keylineWidth * 2
+        CATransaction.commit()
+
+        let breathing = on && ambient && phase != .idle && !reduceMotion
+        // Working, tool, streaming… are one rhythm: flipping between them every
+        // few seconds must not restart it.
+        let family: String
+        switch phase {
+        case .permission, .question, .failed, .error: family = "alert"
+        case .done:                                   family = "done"
+        case .idle:                                   family = "idle"
+        default:                                      family = "work"
+        }
+        let key = "\(family)|\(hue.description)|\(on)|\(breathing)|\(base)"
+        guard k.value(forKey: "klKey") as? String != key else { return }
+        k.setValue(key, forKey: "klKey")
+        k.removeAnimation(forKey: "breathe")
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(on ? 0.25 : 0.35)
+        k.strokeColor = ink(base)
+        k.opacity = on ? 1 : 0
+        CATransaction.commit()
+        guard breathing else { return }
+
+        let a = CAKeyframeAnimation(keyPath: "strokeColor")
+        switch family {
+        case "alert":
+            a.values = [base, base * 2.6, base * 1.2, base * 2.4, base, base].map(ink)
+            a.keyTimes = [0, 0.10, 0.20, 0.32, 0.45, 1]
+            a.duration = 1.25
+            a.repeatCount = .infinity
+        case "done":
+            a.values = [base, base * 2.6, base].map(ink)
+            a.keyTimes = [0, 0.15, 1]
+            a.duration = 0.9
+        default:
+            // Dim → bright → dim, easing at both ends like a breath.
+            a.values = [base * 0.5, base * 1.7, base * 0.5].map(ink)
+            a.keyTimes = [0, 0.5, 1]
+            a.duration = 3.2
+            a.repeatCount = .infinity
+            a.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut),
+                                 CAMediaTimingFunction(name: .easeInEaseOut)]
+        }
+        // On one shared clock: re-adding it later picks up mid-breath where
+        // it would have been, instead of jumping back to the start.
+        if a.repeatCount > 0 {
+            let now = CACurrentMediaTime()
+            a.beginTime = now - now.truncatingRemainder(dividingBy: a.duration)
+            a.fillMode = .backwards
+        }
+        k.add(a, forKey: "breathe")
+    }
+
+    /// The state in words, right-aligned against the pill's end.
+    private func renderStatus(_ d: Display, right: CGFloat, midY: CGFloat, on: Bool) {
+        let text = d.labelEN          // English, like the "Thinking" badge
+        let tw = textWidth(text, Self.statusFont) + 2
+        let frame = CGRect(x: right - tw, y: midY - 8.5, width: tw, height: 17)
+        let h = d.accent.usingColorSpace(.sRGB) ?? d.accent
+        let hot = NSColor(srgbRed: h.redComponent + (1 - h.redComponent) * 0.55,
+                          green: h.greenComponent + (1 - h.greenComponent) * 0.55,
+                          blue: h.blueComponent + (1 - h.blueComponent) * 0.55, alpha: 1)
+        let attention = [.permission, .question, .failed, .error].contains(d.phase)
+        let still = d.phase == .done
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for t in [statusText, statusHot] {
+            t.string = text
+            t.frame = frame
+        }
+        statusMask.frame = statusHot.bounds
+        statusHot.foregroundColor = hot.cgColor
+        statusHot.shadowColor = h.cgColor
+        CATransaction.commit()
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(reduceMotion ? 0 : 0.25)
+        statusText.opacity = on ? 1 : 0
+        statusHot.opacity = on ? 1 : 0
+        CATransaction.commit()
+
+        let mode = !on ? "off" : attention ? "alert" : still ? "still" : "sweep"
+        let key = "\(mode)|\(hot.description)|\(reduceMotion)"
+        guard statusHot.value(forKey: "stKey") as? String != key else { return }
+        statusHot.setValue(key, forKey: "stKey")
+        statusMask.removeAllAnimations()
+        statusHot.removeAnimation(forKey: "pulse")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // Whole word lit for alerts and "done"; just the band otherwise.
+        statusMask.locations = (mode == "alert" || mode == "still") ? [0, 0.5, 1] : [-0.5, -0.25, 0]
+        statusMask.colors = (mode == "alert" || mode == "still")
+            ? [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+            : [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        CATransaction.commit()
+        guard on, !reduceMotion else { return }
+        let now = CACurrentMediaTime()
+        if mode == "sweep" {
+            let a = CABasicAnimation(keyPath: "locations")
+            a.fromValue = [-0.5, -0.25, 0]
+            a.toValue = [1.0, 1.25, 1.5]
+            a.duration = 1.9
+            a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            a.repeatCount = .infinity
+            a.beginTime = now - now.truncatingRemainder(dividingBy: a.duration)
+            a.fillMode = .backwards
+            statusMask.add(a, forKey: "sweep")
+        } else if mode == "alert" {
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.fromValue = 1
+            a.toValue = 0.25
+            a.duration = 0.6
+            a.autoreverses = true
+            a.repeatCount = .infinity
+            a.beginTime = now - now.truncatingRemainder(dividingBy: 1.2)
+            a.fillMode = .backwards
+            statusHot.add(a, forKey: "pulse")
+        }
+    }
+
+    private func renderIsland(_ d: Display) {
+        let prev = current
+        current = d
+        defer { wasCard = showCard }
+
+        let cx = bounds.midX
+        let topY = bounds.maxY
+        let h = shape.pillHeight
+        let pillTop = topY - shape.pillTop              // the pill floats this far below the edge
+        let midY = pillTop - h / 2
+        let active = d.phase != .idle
+        let showCard = self.showCard
+        let ours = systemSpan == nil                     // the attached pill is ours to draw
+        let cam = shape.cutoutWidth
+        let wing = islandWing(d)
+        let slotW = max(iconSize, slot(d))
+        lastWidth = width(d)
+
+        var cardSize = CGSize.zero
+        if showCard {
+            card.isHidden = false
+            cardSize = CGSize(width: CardView.width, height: ceil(model.height))
+        }
+
+        // ——— the detached circle (HIG "minimal") ———
+        // Mine, beside the system's pill — or my second session, beside mine.
+        var bubbleExists = false
+        var bPhase = Phase.idle, bColor = NSColor.white, bAgent = "claude"
+        var anchor: CGFloat = cx
+        if let sys = systemSpan, active {
+            bubbleExists = true; bubbleIsPrimary = true
+            bPhase = d.phase; bColor = d.accent; bAgent = d.agent; anchor = sys.upperBound
+        } else if ours, active, d.second != .idle {
+            bubbleExists = true; bubbleIsPrimary = false
+            bPhase = d.second; bColor = d.secondAccent; bAgent = d.secondAgent
+            anchor = cx + cam / 2 + wing
+        }
+        if !bubbleExists { hoverOnBubble = false }
+        syncFocus()
+        let gap: CGFloat = 6
+        let bRect = CGRect(x: anchor + gap, y: pillTop - h, width: h, height: h)
+
+        // Where the card grows from. One session: the pill itself expands, as
+        // on iPhone. Two (pill + circle): neither expands — that would cover
+        // the circle the mouse is heading for — a card drops under whichever
+        // shape the mouse is on, and slides across when it moves to the other.
+        let sheetCard = showCard && (!ours || (bubbleExists && model.asks.isEmpty))
+        let pillCard = showCard && !sheetCard
+
+        // ——— plate: the attached pill, or the card it grows into ———
+        let plateRect: CGRect
+        let radius: CGFloat
+        let plateOn: Bool
+        let rowOn: Bool                    // icon + clock either side of the camera
+        var cardTopY: CGFloat = 0
+        let cardW = CardView.width + cardSide * 2
+        if pillCard {
+            // Expanded, iPhone style: the pill grows into the card and the
+            // compact row stays where it was, either side of the camera.
+            let hh = h + cardTop + cardSize.height + cardBottom
+            plateRect = CGRect(x: cx - cardW / 2, y: pillTop - hh, width: cardW, height: hh)
+            cardTopY = pillTop - h - cardTop
+            radius = 28                     // concentric with the card's tiles (9 + ~20 inset)
+            plateOn = true
+            rowOn = active
+        } else {
+            // Idle: collapsed onto the camera, so it grows out of it.
+            let w = active ? cam + wing * 2 : cam
+            plateRect = CGRect(x: cx - w / 2, y: pillTop - h, width: w, height: h)
+            radius = h / 2
+            plateOn = active && ours
+            rowOn = plateOn
+        }
+        pillRect = plateOn ? plateRect : (ours ? CGRect(x: cx - cam / 2, y: pillTop - h, width: cam, height: h) : .zero)
+
+        let path = roundedPath(plateRect, radius: radius)
+        if path != lastPath {
+            lastPath = path
+            morph(plate, to: path, soft: showCard == wasCard)
+            morph(keyline, to: path, soft: showCard == wasCard)
+        }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(plateOn ? 0.18 : 0.40)
+        plate.opacity = plateOn ? 1 : 0
+        CATransaction.commit()
+
+        // ——— the circle ———
+        let bubbleOn = bubbleExists && !pillCard      // a pill-wide card would cover it
+        let wasBubble = bubbleRect != .zero
+        if bubbleOn {
+            let bPath = roundedPath(bRect, radius: h / 2)
+            if !wasBubble {
+                // Buds off the pill's end, like a second activity on iPhone.
+                let seed = CGRect(x: anchor - h * 0.3, y: midY - h * 0.3, width: h * 0.6, height: h * 0.6)
+                morph(bubble, to: bPath, from: roundedPath(seed, radius: h * 0.3), soft: true)
+                morph(bubbleKeyline, to: bPath, from: roundedPath(seed, radius: h * 0.3), soft: true)
+            } else if bubble.path != bPath {
+                morph(bubble, to: bPath, soft: true)
+                morph(bubbleKeyline, to: bPath, soft: true)
+            }
+        }
+        bubbleRect = bubbleOn ? bRect : .zero
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(bubbleOn ? 0.18 : 0.3)
+        bubble.opacity = bubbleOn ? 1 : 0
+        CATransaction.commit()
+
+        let bUsesGlyph = AgentGlyph.supports(bAgent)
+        if bUsesGlyph { bubbleGlyph.show(phase: bPhase, tint: bColor, agent: bAgent) } else { bubbleIcon.show(phase: bPhase, color: bColor) }
+        let gs: CGFloat = glyphSide
+        bubbleIcon.frame = CGRect(x: bRect.midX - iconSize / 2, y: bRect.midY - iconSize / 2,
+                                  width: iconSize, height: iconSize)
+        bubbleGlyph.frame = CGRect(x: bRect.midX - gs / 2, y: bRect.midY - gs / 2, width: gs, height: gs)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reduceMotion ? 0 : (bubbleOn ? 0.3 : 0.15)
+            bubbleIcon.animator().alphaValue = bubbleOn && !bUsesGlyph ? 1 : 0
+            bubbleGlyph.animator().alphaValue = bubbleOn && bUsesGlyph ? 1 : 0
+        }
+
+        // ——— the card dropped from the circle ———
+        var sheetRect = CGRect.zero
+        if sheetCard {
+            let hh = cardBottom + cardSize.height + cardBottom
+            let top = pillTop - h - gap
+            let underBubble = bubbleOn && (hoverOnBubble || !ours)
+            let centreX = underBubble ? bRect.midX : cx
+            let x = min(max(centreX - cardW / 2, bounds.minX + 4), bounds.maxX - cardW - 4)
+            sheetRect = CGRect(x: x, y: top - hh, width: cardW, height: hh)
+            cardTopY = top - cardBottom
+            let sPath = roundedPath(sheetRect, radius: 28)
+            if sheet.opacity == 0 {
+                // Unfolds out of the circle.
+                let from = roundedPath(underBubble ? bRect : pillRect, radius: h / 2)
+                morph(sheet, to: sPath, from: from, soft: false)
+                morph(sheetKeyline, to: sPath, from: from, soft: false)
+            } else if sheet.path != sPath {
+                morph(sheet, to: sPath, soft: false)
+                morph(sheetKeyline, to: sPath, soft: false)
+            }
+        }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(sheetCard ? 0.12 : 0.25)
+        sheet.opacity = sheetCard ? 1 : 0
+        CATransaction.commit()
+
+        // Hover / click area. Never over the system's pill: its clicks are its own.
+        var hit = pillRect
+        for r in [bubbleRect, sheetRect] where r != .zero { hit = hit == .zero ? r : hit.union(r) }
+        capsuleRect = hit
+        let cardX = sheetCard ? sheetRect.midX : cx
+
+        for l in [halo, core, beam] { l.removeAllAnimations(); l.opacity = 0 }
+        renderKeyline(keyline, phase: d.phase, color: d.accent, on: plateOn)
+        renderKeyline(bubbleKeyline, phase: bPhase, color: bColor, on: bubbleOn)
+        renderKeyline(sheetKeyline, phase: bubbleIsPrimary || !ours ? d.phase : d.second,
+                      color: bubbleIsPrimary || !ours ? d.accent : d.secondAccent, on: sheetCard)
+
+        // ——— compact row, placed like macOS's own: leading mark 11.5 pt in from
+        // the left end, the clock flush 11.5 pt in from the right end ———
+        _ = slotW
+        let rowL = cx - cam / 2 - wing, rowR = cx + cam / 2 + wing
+        let usesGlyph = AgentGlyph.supports(d.agent)
+        if usesGlyph { glyph.show(phase: d.phase, tint: d.accent, agent: d.agent) } else { icon.show(phase: d.phase, color: d.accent) }
+        let iconFrame = CGRect(x: rowL + islandEnd, y: midY - iconSize / 2, width: iconSize, height: iconSize)
+        let glyphFrame = CGRect(x: rowL + islandEnd - 2, y: midY - glyphSide / 2, width: glyphSide, height: glyphSide)
+        let iconOn = rowOn && !usesGlyph, glyphOn = rowOn && usesGlyph
+        if prev.phase == .idle || reduceMotion {
+            icon.frame = iconFrame
+            glyph.frame = glyphFrame
+            icon.alphaValue = iconOn ? 1 : 0
+            glyph.alphaValue = glyphOn ? 1 : 0
+        } else {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.34
+                icon.animator().frame = iconFrame
+                glyph.animator().frame = glyphFrame
+                icon.animator().alphaValue = iconOn ? 1 : 0
+                glyph.animator().alphaValue = glyphOn ? 1 : 0
+            }
+        }
+        timer.opacity = 0
+        renderStatus(d, right: rowR - islandEnd, midY: midY, on: rowOn)
+
+        // ——— card ———
+        if showCard {
+            card.frame = CGRect(x: cardX - cardSize.width / 2, y: cardTopY - cardHostHeight,
+                                width: cardSize.width, height: cardHostHeight)
+            if !wasCard {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = reduceMotion ? 0 : 0.2
+                    card.animator().alphaValue = 1
+                }
+            } else {
+                card.alphaValue = 1
+            }
+        } else if wasCard {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = reduceMotion ? 0 : 0.1
+                card.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.showCard else { return }
+                    self.card.isHidden = true
+                }
+            })
+        }
     }
 }
