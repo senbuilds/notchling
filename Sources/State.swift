@@ -366,7 +366,7 @@ final class Monitor {
         // Priority: the more it needs *you*, the earlier it wins.
         if let s = sessions.first(where: { $0.state == "permission" }) {
             fill(s, .permission, { L10n.t(.permission) }, th.permission)
-            d.labelEN = "Approve?"      // the pill's word; "Needs approval" widened it too much (Sen 2026-12-03)
+            d.labelEN = "Approve?"      // the pill's word; "Needs approval" made it too wide
         } else if let s = sessions.first(where: { $0.state == "question" }) {
             fill(s, .question, { L10n.t(.question) }, th.permission)
         } else if let s = sessions.first(where: { $0.state == "error" }) {

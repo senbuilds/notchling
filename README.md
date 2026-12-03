@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/media/logo.svg" width="112" alt="Notchling">
+<img src="docs/media/icon.png" width="128" alt="Notchling">
 
 # Notchling
 
-A notch status indicator for Claude Code and Codex on macOS.
+A notch and Dynamic Island status indicator for Claude Code, Codex and Grok Bot on macOS.
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white)](#install)
 [![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-000000?style=flat-square)](#install)
@@ -12,11 +12,14 @@ A notch status indicator for Claude Code and Codex on macOS.
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-supported-D97757?style=flat-square)](#install)
 [![Codex](https://img.shields.io/badge/Codex%20CLI-supported-10A37F?style=flat-square)](#install)
+[![Grok Bot](https://img.shields.io/badge/Grok%20Bot-supported-000000?style=flat-square)](#on-dynamic-island-macbooks)
 [![License: MIT](https://img.shields.io/badge/license-MIT-30D158?style=flat-square)](LICENSE)
 
 **English** · [简体中文](README.zh.md)
 
 <br>
+
+<img src="docs/media/island.png" width="780" alt="The Dynamic Island showing Claude Code thinking, with a Grok Bot session in a circle beside it">
 
 <img src="docs/media/hero.gif" width="780" alt="The notch grows into a capsule while Claude Code works, opens a card for an approval, and lists every session on hover">
 
@@ -36,7 +39,18 @@ Notchling shows their status in the MacBook notch. While an agent works, the not
 - Shows plan usage at the bottom of that card: Claude's 5-hour and weekly limits, Codex's rate limits, and when each one resets.
 - Plays a sound only for two things: an agent needs you, or an agent is done.
 - Uses about 0.1% CPU when idle. The hook adds roughly 20 ms per agent event.
+- Also shows Grok Bot conversations: whether a bot is working, writing or waiting for you (status only).
 - Has no account, no analytics and no network code of its own. All state is in `~/.config/notchling`.
+
+## On Dynamic Island MacBooks
+
+Newer MacBook Pros have a small camera cutout instead of a notch. Notchling measures the cutout from the screen's safe area and switches to an island layout on its own; MacBooks with a notch and displays without one keep the layout above.
+
+- The island is drawn to the same size as the one macOS uses for its own Live Activities: 33 pt tall, 6.5 pt below the top edge, fully rounded, with a thin keyline that slowly brightens and dims while an agent works.
+- On the left of the camera is a round dot-matrix display that shows which agent is working: an asterisk for Claude Code, `>_` for Codex, a G for Grok Bot. The state plays inside the mark: light ripples out while it thinks, dots flicker while it runs a tool, a band sweeps across while it writes. When it needs you, the mark turns yellow and pulses; when it fails, it turns red; when it finishes, it turns green.
+- On the right of the camera is the state in a word (*Thinking*, *Running*, *Approve?*) with a band of light moving through it. Each side is only as wide as what it holds.
+- If a second session is busy, it appears as a small circle beside the island, the way iPhone shows a second Live Activity. Hovering over the island or the circle opens a card for that session only.
+- When macOS shows its own activity in the island (Now Playing, an iPhone Live Activity), Notchling moves into the circle beside it instead of being covered. To see where the system's island is, Notchling looks at one strip of pixels at the top of the screen about once a second while an agent is active. This needs the Screen Recording permission. Without it, everything else still works, but the system's island can cover Notchling's.
 
 ## Screenshots
 
@@ -152,7 +166,16 @@ Settings live in `~/.config/notchling.json`. All keys are optional, and changes 
   "widthPadding": 0,         // extra width beyond the notch (pt)
   "padOuter": 5,             // icon/timer to capsule edge
   "padInner": 2,             // icon/timer to notch edge
-  "plateColor": "#000000"    // set to "#BBBBBB" while tuning to see the real notch
+  "plateColor": "#000000",   // set to "#BBBBBB" while tuning to see the real notch
+
+  // Dynamic Island MacBooks
+  "cutout": "auto",          // "auto" | "notch" | "island"
+  "detectSystemIsland": true,// move aside for macOS's own island (needs Screen Recording)
+  "islandTopGap": 6.5,       // island to top edge (pt)
+  "islandBottomGap": 0.5,    // island to menu bar bottom (pt)
+  "keylineWidth": 1,         // the island's outline (pt)
+  "keylineAlpha": 0.16,
+  "keylineTint": "system"    // "system" (grey) | "state" (tinted by state)
 }
 ```
 
@@ -174,6 +197,8 @@ The agents call `hooks/hook.sh` on every event. It reads the event JSON, runs `j
 Permission requests are the one case where the hook waits. It writes an `.ask` file and polls for the `.reply` that the app writes when you click. If you pick *In terminal*, don't answer within 5 minutes, or the app isn't running, the hook returns nothing and the agent asks in the terminal as usual.
 
 The app watches the sessions directory, forgets sessions whose process has exited, and treats the transcript's modification time as a heartbeat. The capsule is a `CAShapeLayer` with continuous-curvature corners, animated with a spring. Plan usage comes from the payload Claude Code sends to statusline commands (the hook passes it on to your own statusline unchanged) and from `codex app-server`.
+
+Grok Bot has no hooks. Its bots run in the cloud, and the desktop app keeps a local copy of each conversation in `~/Library/Application Support/Grok Bot/sand-client-persistence`. Notchling reads those conversations, the bot names and the weekly usage from there while Grok Bot is running, and works out the state from the newest entries: an unanswered form or choice means it needs you, your latest message (or a form you just submitted) means it is working, and recent replies mean it is writing. It never reads the credential files in the same folder. This cache is internal to Grok Bot and may change with an update; if Notchling can't read it, Grok sessions simply don't appear. Grok sessions show their state only; you answer them in Grok Bot.
 
 ## FAQ
 

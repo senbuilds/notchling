@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/media/logo.svg" width="112" alt="Notchling">
+<img src="docs/media/icon.png" width="128" alt="Notchling">
 
 # Notchling
 
-在 macOS 刘海里显示 Claude Code 和 Codex 的工作状态。
+在 macOS 的刘海和灵动岛里显示 Claude Code、Codex 和 Grok Bot 的工作状态。
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white)](#安装)
 [![Universal](https://img.shields.io/badge/Apple%20芯片%20%2B%20Intel-通用-000000?style=flat-square)](#安装)
@@ -12,11 +12,14 @@
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-支持-D97757?style=flat-square)](#安装)
 [![Codex](https://img.shields.io/badge/Codex%20CLI-支持-10A37F?style=flat-square)](#安装)
+[![Grok Bot](https://img.shields.io/badge/Grok%20Bot-支持-000000?style=flat-square)](#灵动岛-macbook)
 [![License: MIT](https://img.shields.io/badge/license-MIT-30D158?style=flat-square)](LICENSE)
 
 [English](README.md) · **简体中文**
 
 <br>
+
+<img src="docs/media/island.png" width="780" alt="灵动岛显示 Claude Code 正在思考，旁边的小圆圈里是一个 Grok Bot 会话">
 
 <img src="docs/media/hero-zh.gif" width="780" alt="Claude Code 工作时刘海变成胶囊，需要授权时弹出卡片，悬停时列出所有会话">
 
@@ -36,7 +39,18 @@
 - 卡片底部显示套餐用量：Claude 的 5 小时和每周额度、Codex 的限额，以及各自什么时候重置。
 - 只在两种情况下出声：agent 需要你，或者 agent 干完了。
 - 空闲时 CPU 占用约 0.1%，hook 每个事件大约多花 20 毫秒。
+- 也能显示 Grok Bot 的对话：bot 是在干活、在回复，还是在等你（只显示状态）。
 - 不需要账号，不做统计，自己不联网。所有状态都放在 `~/.config/notchling`。
+
+## 灵动岛 MacBook
+
+新款 MacBook Pro 的摄像头是一个小开孔，不再是刘海。Notchling 会根据屏幕的安全区域量出开孔大小，自动换成灵动岛的样式；有刘海的 MacBook 和没有刘海的显示器，仍然是上面介绍的样子。
+
+- 灵动岛的尺寸和 macOS 自己显示实时活动时一样：高 33 pt，离屏幕上沿 6.5 pt，两端全圆，外面有一圈细描边，agent 工作时描边会缓慢地明暗变化。
+- 摄像头左边是一个圆形点阵，显示是哪个 agent 在工作：Claude Code 是星号，Codex 是 `>_`，Grok Bot 是字母 G。状态在图标里表现：思考时光从中心往外扩散，跑工具时点在闪，输出回复时一道光扫过。需要你处理时图标变黄并闪烁，出错时变红，完成时变绿。
+- 摄像头右边用一个英文单词写出状态（*Thinking*、*Running*、*Approve?*），上面有一道光从左往右扫过。左右两边各按自己的内容定宽。
+- 如果还有第二个会话在工作，它会显示成灵动岛旁边的一个小圆圈，和 iPhone 同时显示两个实时活动的方式一样。鼠标移到灵动岛或小圆圈上，会弹出那一个会话的卡片。
+- macOS 自己在灵动岛里显示内容时（正在播放、iPhone 的实时活动），Notchling 会退到它旁边的小圆圈里，不会被盖住。为了知道系统的灵动岛在哪里，agent 工作期间 Notchling 大约每秒查看一次屏幕顶部的一条像素，这需要"屏幕录制"权限。不给这个权限，其他功能照常可用，只是系统的灵动岛可能会盖住 Notchling。
 
 ## 截图
 
@@ -152,7 +166,16 @@ curl -fsSL https://raw.githubusercontent.com/senbuilds/notchling/main/uninstall.
   "widthPadding": 0,         // 比刘海多出的宽度（pt）
   "padOuter": 5,             // 图标和计时到胶囊外边缘的距离
   "padInner": 2,             // 图标和计时到刘海边缘的距离
-  "plateColor": "#000000"    // 调整时改成 "#BBBBBB"，就能看到真实刘海的位置
+  "plateColor": "#000000",   // 调整时改成 "#BBBBBB"，就能看到真实刘海的位置
+
+  // 灵动岛 MacBook
+  "cutout": "auto",          // "auto" | "notch" | "island"
+  "detectSystemIsland": true,// 系统灵动岛在显示时退到旁边（需要屏幕录制权限）
+  "islandTopGap": 6.5,       // 灵动岛到屏幕上沿（pt）
+  "islandBottomGap": 0.5,    // 灵动岛到菜单栏底边（pt）
+  "keylineWidth": 1,         // 描边宽度（pt）
+  "keylineAlpha": 0.16,
+  "keylineTint": "system"    // "system"（灰色）| "state"（按状态着色）
 }
 ```
 
@@ -174,6 +197,8 @@ agent 每发生一个事件，就会调用一次 `hooks/hook.sh`。脚本读取�
 只有权限请求时 hook 会停下来等：它写一个 `.ask` 文件，然后等 App 在你点击后写回 `.reply`。如果你点了「去终端」，5 分钟内没有回应，或者 App 没在运行，hook 就什么都不返回，agent 照常在终端里问你。
 
 App 监听会话目录，进程已经退出的会话会被清掉。它用 transcript 文件的修改时间判断会话是否还活着。胶囊是一个连续曲率圆角的 `CAShapeLayer`，用弹簧动画变形。用量数据有两个来源：Claude Code 发给 statusline 命令的数据（hook 会原样转给你自己的 statusline），以及 `codex app-server`。
+
+Grok Bot 没有 hook。它的 bot 跑在云端，桌面客户端会把每个对话在本机存一份副本，放在 `~/Library/Application Support/Grok Bot/sand-client-persistence`。Grok Bot 运行时，Notchling 从这里读取对话、bot 的名字和每周用量，并根据最新的几条记录判断状态：有没回答的表单或选项，说明它在等你；最新的是你的消息（或者你刚提交的表单），说明它在干活；最近有回复，说明它在输出。同一目录里的凭据文件，Notchling 从来不读。这份缓存是 Grok Bot 内部使用的格式，升级后可能会变；如果读不出来，Grok 的会话就不显示。Grok 的会话只显示状态，需要回答时请到 Grok Bot 里操作。
 
 ## 常见问题
 

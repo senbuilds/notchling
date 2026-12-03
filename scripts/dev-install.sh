@@ -7,6 +7,7 @@ swift build -c release 2>&1 | grep -E "error|Build complete"
 BIN="$(swift build -c release --show-bin-path)/Notchling"; APP=build/Notchling.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Notchling"; cp Resources/Info.plist "$APP/Contents/Info.plist"; cp hooks/hook.sh "$APP/Contents/Resources/hook.sh"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 ID="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
 codesign --force --options runtime -s "$ID" "$APP" 2>/dev/null
 L=io.github.senbuilds.notchling

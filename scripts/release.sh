@@ -5,8 +5,10 @@
 #   scripts/release.sh --publish        …and create the GitHub release v<version>
 #
 # Needs full Xcode (universal build), a "Developer ID Application" identity in
-# the keychain and a notarytool keychain profile. Override with:
+# the keychain, and notarization credentials: either a notarytool keychain
+# profile, or an App Store Connect API key. Override with:
 #   SIGN_IDENTITY="Developer ID Application: …"   NOTARY_PROFILE=…
+#   NOTARY_KEY_FILE=AuthKey_XXXX.p8  NOTARY_KEY_ID=XXXX  NOTARY_ISSUER=<uuid>
 #
 # The package is what get.sh downloads: the app plus the scripts that wire the
 # hooks, so users never need Xcode or Command Line Tools.
@@ -35,6 +37,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$STAGE/hooks" "$STAGE/
 cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp hooks/hook.sh "$APP/Contents/Resources/hook.sh"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 echo "▸ Signing…"
 codesign --force --options runtime --timestamp -s "$SIGN_IDENTITY" "$APP"
@@ -42,7 +45,12 @@ codesign --verify --strict "$APP"
 
 echo "▸ Notarizing (a few minutes)…"
 ditto -c -k --keepParent "$APP" "$DIST/notarize.zip"
-xcrun notarytool submit "$DIST/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+if [ -n "${NOTARY_KEY_FILE:-}" ]; then
+  xcrun notarytool submit "$DIST/notarize.zip" --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" \
+    --issuer "$NOTARY_ISSUER" --wait
+else
+  xcrun notarytool submit "$DIST/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+fi
 xcrun stapler staple "$APP"
 spctl --assess --type execute -v "$APP"
 rm "$DIST/notarize.zip"

@@ -732,7 +732,7 @@ final class IslandView: NSView {
     /// Each wing as wide as what it holds, content hugging the cutout: the dot
     /// matrix on the left (round end concentric with it), the state word on
     /// the right. No shared width — matching them left dead black beside the
-    /// matrix (Sen 2026-12-03: "紧贴着系统的挖孔去布局").
+    /// matrix.
     private func islandWings(_ d: Display) -> (left: CGFloat, right: CGFloat) {
         let h = shape.pillHeight
         let left = islandPad + glyphSide + (h - glyphSide) / 2
