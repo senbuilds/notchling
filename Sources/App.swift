@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.model.claude = UsageStore.shared.claude
             self.model.codex = UsageStore.shared.codex
+            self.model.grok = UsageStore.shared.grok
             self.views.forEach { $0.cardChanged() }
         }
         UsageStore.shared.start()
@@ -302,6 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let d = v?.current, d.pid > 0 else { return }
             _ = ProcessTree.activateOwner(of: d.pid)
         }
+        v.onCardVisibility = { [weak self] in self?.syncCardVisible() }
         v.onBubbleClick = { [weak v] primary in
             guard let d = v?.current else { return }
             let pid = primary ? d.pid : d.secondPid
@@ -319,6 +321,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let island = Island(panel: p, view: v)
         place(island, on: screen)
         return island
+    }
+
+    /// Any card on any screen showing? Shared model, so one answer for all —
+    /// SwiftUI's looping animations (the label shimmer) run only then.
+    private func syncCardVisible() {
+        let shown = islands.contains { $0.view.showCard }
+        guard shown != model.visible else { return }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = self.islands.contains { $0.view.showCard }
+                if now != self.model.visible { self.model.visible = now }
+            }
+        }
     }
 
     /// Tell each island view where macOS's own pill is, in its own coordinates.

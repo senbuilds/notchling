@@ -24,6 +24,7 @@ final class UsageStore {
 
     private(set) var claude = PlanUsage()
     private(set) var codex = PlanUsage()
+    private(set) var grok = PlanUsage()
     var onChange: (() -> Void)?
 
     private var timer: Timer?
@@ -47,6 +48,8 @@ final class UsageStore {
         guard Config.shared.showUsage else { return }
         let c = readClaude()
         if c != claude { claude = c; onChange?() }
+        let g = GrokSource.shared.usage()
+        if g != grok { grok = g; onChange?() }
         if Date().timeIntervalSince(codexFetched) > codexEvery { fetchCodex() }
     }
 

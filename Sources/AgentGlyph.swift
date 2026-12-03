@@ -1,4 +1,5 @@
-// The island's leading mark: a 7×7 round-dot matrix display, after the "Thinking"
+// The island's leading mark: a round dot-matrix display — a 7×7 grid cut to a
+// disc (3·5·7·7·7·5·3 = 37 dots), after the "Thinking"
 // LED badge (dark amber dots, a hot core with bloom, light moving through the
 // grid). Every state is a pattern on the same grid, so changes read as one
 // display switching programmes rather than icons swapping.
@@ -25,13 +26,31 @@ final class AgentGlyph: NSView {
 
     private static let n = 7
     private var dots: [CALayer] = []       // row-major, row 0 at the top
+    /// Distance from the centre in dots; the disc keeps everything within 3.2.
+    private static func dist(_ i: Int) -> Double {
+        let dr = Double(i / n - n / 2), dc = Double(i % n - n / 2)
+        return (dr * dr + dc * dc).squareRoot()
+    }
+    private static let inDisc: [Bool] = (0..<(n * n)).map { dist($0) <= 3.2 }
     private var key = ""
+    /// The agent's mark, when it has one: patterns then play inside it only,
+    /// over a mark that stays lit, so the shape always says who is working.
+    private var mask: Set<Int>?
+
+    /// Resting brightness of a dot: the mark half-lit, everything else dark
+    /// (with no mark, the disc's rim a touch brighter, like the badge).
+    private func base(_ i: Int) -> CGFloat {
+        if let m = mask { return m.contains(i) ? 0.5 : 0 }
+        return corner(i) ? 0.12 : 0
+    }
+    private func plays(_ i: Int) -> Bool { Self.inDisc[i] && (mask?.contains(i) ?? true) }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        for _ in 0..<(Self.n * Self.n) {
+        for i in 0..<(Self.n * Self.n) {
             let d = CALayer()
+            d.isHidden = !Self.inDisc[i]
             d.shadowOffset = .zero
             d.shadowRadius = 2.2
             d.shadowOpacity = 0
@@ -90,15 +109,32 @@ final class AgentGlyph: NSView {
     private static let bang  = bitmap(["...#...", "...#...", "...#...", "...#...", "...#...", ".......", "...#..."])
     private static let quest = bitmap(["..###..", ".#...#.", ".....#.", "....#..", "...#...", ".......", "...#..."])
     private static let cross = bitmap([".......", ".#...#.", "..#.#..", "...#...", "..#.#..", ".#...#.", "......."])
-    private static let tick  = bitmap([".......", "......#", ".....#.", "#...#..", ".#.#...", "..#....", "......."])
+    // Agent marks, drawn on the disc. Generic signs, not the companies' logos
+    // (Anthropic's trademark rules forbid altering theirs, and this ships
+    // publicly): the asterisk Claude Code spins while it works, a terminal
+    // prompt for Codex, a G for Grok.
+    private static let claudeMark = bitmap(["...#...", ".#.#.#.", "..###..", "#######", "..###..", ".#.#.#.", "...#..."])
+    private static let codexMark  = bitmap([".......", ".#.....", "..#....", "...#...", "..#....", ".#.###.", "......."])
+    private static let grokMark   = bitmap(["..###..", ".#...#.", "#......", "#..###.", "#....#.", ".#...#.", "..###.."])
+    static func mark(for agent: String) -> Set<Int>? {
+        switch agent {
+        case "claude": return claudeMark
+        case "codex":  return codexMark
+        case "grok":   return grokMark
+        default:       return nil
+        }
+    }
+
+    private static let tick  = bitmap([".......", ".......", "......#", ".#...#.", "..#.#..", "...#...", "......."])
 
     // MARK: - Programmes
 
     func show(phase: Phase, tint: NSColor, agent: String = "claude") {
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let k = "\(phase)|\(tint.description)|\(reduce)"
+        let k = "\(phase)|\(tint.description)|\(agent)|\(reduce)"
         guard k != key else { return }
         key = k
+        mask = Self.mark(for: agent)
 
         let fade = CATransition()
         fade.type = .fade
@@ -109,7 +145,7 @@ final class AgentGlyph: NSView {
         CATransaction.setDisableActions(true)
         for (i, d) in dots.enumerated() {
             d.removeAllAnimations()
-            d.backgroundColor = ink(tint, corner(i) ? 0.12 : 0)
+            d.backgroundColor = ink(tint, base(i))
             d.shadowColor = tint.cgColor
             d.shadowOpacity = 0
         }
@@ -121,18 +157,18 @@ final class AgentGlyph: NSView {
         case .compacting:            ripple(tint, inward: true, reduce: reduce)
         case .tool, .subagent:       twinkle(tint, reduce: reduce)
         case .streaming:             sweep(tint, reduce: reduce)
-        case .permission:            glyph(Self.bang, tint, pulse: !reduce)
-        case .question:              glyph(Self.quest, tint, pulse: !reduce)
-        case .failed, .error:        glyph(Self.cross, tint, pulse: false); if !reduce { shake() }
+        // With an agent mark the mark itself carries the alert: it turns the
+        // state's colour and pulses, so you still see *who* needs you.
+        case .permission:            glyph(mask ?? Self.bang, tint, pulse: !reduce)
+        case .question:              glyph(mask ?? Self.quest, tint, pulse: !reduce)
+        case .failed, .error:        glyph(mask ?? Self.cross, tint, pulse: false); if !reduce { shake() }
         case .done:                  drawTick(tint, reduce: reduce)
         case .idle:                  break
         }
     }
 
-    private func corner(_ i: Int) -> Bool {
-        let r = i / Self.n, c = i % Self.n, m = Self.n - 1
-        return (r == 0 || r == m) && (c == 0 || c == m)
-    }
+    /// The disc's rim glows a touch, like the badge's brighter corners.
+    private func corner(_ i: Int) -> Bool { Self.dist(i) > 2.9 }
 
     /// Repeating animation on the shared clock: re-added later, it picks up
     /// where it would have been.
@@ -163,37 +199,36 @@ final class AgentGlyph: NSView {
     }
 
     private func ripple(_ hue: NSColor, inward: Bool, reduce: Bool) {
-        let mid = Self.n / 2
-        for (i, d) in dots.enumerated() {
-            let dist = abs(i / Self.n - mid) + abs(i % Self.n - mid)          // 0…6, diamonds
-            let level: CGFloat = 2.0 - CGFloat(dist) * 0.2                      // hot centre → dim rim
+        for (i, d) in dots.enumerated() where plays(i) {
+            let dist = Self.dist(i)                                             // 0…3.2, rings
+            let level: CGFloat = 2.0 - CGFloat(dist) * 0.38                     // hot centre → dim rim
             guard !reduce else {
                 if dist <= 1 { d.backgroundColor = ink(hue, level); d.shadowOpacity = 0.7 }
                 continue
             }
-            let step = Double(inward ? 6 - dist : dist) * 0.075
-            flash(d, hue, base: corner(i) ? 0.12 : 0, peak: max(0.35, level),
+            let step = (inward ? 3.2 - dist : dist) * 0.14
+            flash(d, hue, base: base(i), peak: max(0.35, level + (mask == nil ? 0 : 0.3)),
                   at: step, rise: 0.07, fall: 0.32, period: 1.9)
         }
     }
 
     private func twinkle(_ hue: NSColor, reduce: Bool) {
         var rng = SplitMix(seed: 0x5EED)
-        for (i, d) in dots.enumerated() {
-            let active = rng.unit() < 0.6
+        for (i, d) in dots.enumerated() where plays(i) {
+            let active = rng.unit() < (mask == nil ? 0.6 : 0.8)
             guard active, !reduce else { continue }
             let period = 1.1 + rng.unit() * 1.4
-            flash(d, hue, base: corner(i) ? 0.12 : 0, peak: 1.2 + CGFloat(rng.unit()) * 0.8,
+            flash(d, hue, base: base(i), peak: 1.2 + CGFloat(rng.unit()) * 0.8,
                   at: rng.unit() * 0.75, rise: 0.06, fall: 0.34, period: period)
         }
     }
 
     private func sweep(_ hue: NSColor, reduce: Bool) {
-        for (i, d) in dots.enumerated() {
+        for (i, d) in dots.enumerated() where plays(i) {
             let c = i % Self.n, r = i / Self.n
             let level: CGFloat = 1.9 - CGFloat(abs(r - Self.n / 2)) * 0.2
             guard !reduce else { continue }
-            flash(d, hue, base: corner(i) ? 0.12 : 0, peak: level,
+            flash(d, hue, base: base(i), peak: level,
                   at: Double(c) * 0.1, rise: 0.06, fall: 0.26, period: 1.3)
         }
     }
@@ -226,7 +261,7 @@ final class AgentGlyph: NSView {
 
     /// The tick lights stroke by stroke (left to right), then stays.
     private func drawTick(_ hue: NSColor, reduce: Bool) {
-        let order = Self.tick.sorted { ($0 % Self.n) < ($1 % Self.n) }
+        let order = (mask ?? Self.tick).sorted { ($0 % Self.n) < ($1 % Self.n) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for i in order {

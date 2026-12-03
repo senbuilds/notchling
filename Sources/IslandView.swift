@@ -102,6 +102,8 @@ final class IslandView: NSView {
         if f != model.focus { model.focus = f }
     }
     var onClick: (() -> Void)?
+    /// Called after every render; the app works out whether any card shows.
+    var onCardVisibility: (() -> Void)?
     /// true = the circle stands for the shown session, false = the second one.
     var onBubbleClick: ((Bool) -> Void)?
 
@@ -222,7 +224,7 @@ final class IslandView: NSView {
             t.contentsScale = scale
             t.font = Self.statusFont
             t.fontSize = Self.statusFont.pointSize
-            t.alignmentMode = .right
+            t.alignmentMode = .left
             t.truncationMode = .none
             t.opacity = 0
             root.addSublayer(t)
@@ -294,7 +296,7 @@ final class IslandView: NSView {
     }
 
     private func width(_ d: Display) -> CGFloat {
-        if isIsland { return islandWing(d) * 2 + shape.cutoutWidth }
+        if isIsland { let w = islandWings(d); return w.left + w.right + shape.cutoutWidth }
         let w = wings(d, card: showCard)
         return notchSize.width + w.left + w.right
     }
@@ -335,6 +337,7 @@ final class IslandView: NSView {
     }
 
     func render(_ d: Display) {
+        defer { onCardVisibility?() }     // card animations run only while a card shows
         if isIsland { renderIsland(d); return }
         let prev = current
         current = d
@@ -726,10 +729,15 @@ final class IslandView: NSView {
     /// 1 pt let it bite into the clock's first digit.
     private var islandPad: CGFloat { 6 }
 
-    /// Both wings the same width as macOS's own compact pill (36.75 pt), so the
-    /// two read as one object; wider only when the clock needs it (10:00+).
-    private func islandWing(_ d: Display) -> CGFloat {
-        max(shape.systemWing, islandEnd + max(glyphSide, textWidth(d.labelEN, Self.statusFont)) + islandPad)
+    /// Each wing as wide as what it holds, content hugging the cutout: the dot
+    /// matrix on the left (round end concentric with it), the state word on
+    /// the right. No shared width — matching them left dead black beside the
+    /// matrix (Sen 2026-12-03: "紧贴着系统的挖孔去布局").
+    private func islandWings(_ d: Display) -> (left: CGFloat, right: CGFloat) {
+        let h = shape.pillHeight
+        let left = islandPad + glyphSide + (h - glyphSide) / 2
+        let right = islandPad + textWidth(d.labelEN, Self.statusFont) + 2 + islandEnd
+        return (left, right)
     }
     /// The dot matrix's side.
     private let glyphSide: CGFloat = 20
@@ -825,10 +833,10 @@ final class IslandView: NSView {
     }
 
     /// The state in words, right-aligned against the pill's end.
-    private func renderStatus(_ d: Display, right: CGFloat, midY: CGFloat, on: Bool) {
+    private func renderStatus(_ d: Display, left: CGFloat, midY: CGFloat, on: Bool) {
         let text = d.labelEN          // English, like the "Thinking" badge
         let tw = textWidth(text, Self.statusFont) + 2
-        let frame = CGRect(x: right - tw, y: midY - 8.5, width: tw, height: 17)
+        let frame = CGRect(x: left, y: midY - 8.5, width: tw, height: 17)
         let h = d.accent.usingColorSpace(.sRGB) ?? d.accent
         let hot = NSColor(srgbRed: h.redComponent + (1 - h.redComponent) * 0.55,
                           green: h.greenComponent + (1 - h.greenComponent) * 0.55,
@@ -904,7 +912,7 @@ final class IslandView: NSView {
         let showCard = self.showCard
         let ours = systemSpan == nil                     // the attached pill is ours to draw
         let cam = shape.cutoutWidth
-        let wing = islandWing(d)
+        let wing = islandWings(d)
         let slotW = max(iconSize, slot(d))
         lastWidth = width(d)
 
@@ -925,7 +933,7 @@ final class IslandView: NSView {
         } else if ours, active, d.second != .idle {
             bubbleExists = true; bubbleIsPrimary = false
             bPhase = d.second; bColor = d.secondAccent; bAgent = d.secondAgent
-            anchor = cx + cam / 2 + wing
+            anchor = cx + cam / 2 + wing.right
         }
         if !bubbleExists { hoverOnBubble = false }
         syncFocus()
@@ -957,8 +965,9 @@ final class IslandView: NSView {
             rowOn = active
         } else {
             // Idle: collapsed onto the camera, so it grows out of it.
-            let w = active ? cam + wing * 2 : cam
-            plateRect = CGRect(x: cx - w / 2, y: pillTop - h, width: w, height: h)
+            plateRect = active
+                ? CGRect(x: cx - cam / 2 - wing.left, y: pillTop - h, width: wing.left + cam + wing.right, height: h)
+                : CGRect(x: cx - cam / 2, y: pillTop - h, width: cam, height: h)
             radius = h / 2
             plateOn = active && ours
             rowOn = plateOn
@@ -1050,11 +1059,13 @@ final class IslandView: NSView {
         // ——— compact row, placed like macOS's own: leading mark 11.5 pt in from
         // the left end, the clock flush 11.5 pt in from the right end ———
         _ = slotW
-        let rowL = cx - cam / 2 - wing, rowR = cx + cam / 2 + wing
+        let camL = cx - cam / 2, camR = cx + cam / 2
         let usesGlyph = AgentGlyph.supports(d.agent)
         if usesGlyph { glyph.show(phase: d.phase, tint: d.accent, agent: d.agent) } else { icon.show(phase: d.phase, color: d.accent) }
-        let iconFrame = CGRect(x: rowL + islandEnd, y: midY - iconSize / 2, width: iconSize, height: iconSize)
-        let glyphFrame = CGRect(x: rowL + islandEnd - 2, y: midY - glyphSide / 2, width: glyphSide, height: glyphSide)
+        let iconFrame = CGRect(x: camL - islandPad - (glyphSide + iconSize) / 2, y: midY - iconSize / 2,
+                               width: iconSize, height: iconSize)
+        let glyphFrame = CGRect(x: camL - islandPad - glyphSide, y: midY - glyphSide / 2,
+                                width: glyphSide, height: glyphSide)
         let iconOn = rowOn && !usesGlyph, glyphOn = rowOn && usesGlyph
         if prev.phase == .idle || reduceMotion {
             icon.frame = iconFrame
@@ -1071,7 +1082,7 @@ final class IslandView: NSView {
             }
         }
         timer.opacity = 0
-        renderStatus(d, right: rowR - islandEnd, midY: midY, on: rowOn)
+        renderStatus(d, left: camR + islandPad, midY: midY, on: rowOn)
 
         // ——— card ———
         if showCard {

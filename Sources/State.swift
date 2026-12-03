@@ -38,6 +38,9 @@ struct SessionState: Decodable {
     var title = ""            // the session's own name (Claude app / `/rename`), filled in by Monitor
     var id = ""               // session id = file name, filled in by Monitor
 
+    /// A session built in code rather than read from a hook's file (Grok).
+    init() {}
+
     private enum K: String, CodingKey {
         case state, tool, detail, started, updated, elapsed, steps, pid, agent, project, cwd, transcript,
              prompt, reply
@@ -337,6 +340,8 @@ final class Monitor {
             s.title = TitleCache.shared.title(transcript: s.transcript)
             sessions.append(s)
         }
+        // Agents without hooks, read from their own apps' local caches.
+        sessions.append(contentsOf: GrokSource.shared.sessions(now: now))
         publishRows(sessions, pending)
 
         var d = Display()

@@ -14,9 +14,14 @@ final class CardModel: ObservableObject {
     @Published var asks: [PendingAsk] = []
     @Published var claude = PlanUsage()
     @Published var codex = PlanUsage()
+    @Published var grok = PlanUsage()
     @Published var now = Date()
     /// Hovering one island shape shows that one session only (nil = all).
     @Published var focus: String?
+    /// The card is on screen. Looping animations run only then: a hidden
+    /// SwiftUI card animating forever kept the main thread re-laying it out
+    /// every frame (12–15 % CPU, laggy hover).
+    @Published var visible = false
 
     /// Clicked answers vanish at once; the hook deletes the file a beat later.
     private var answered: Set<String> = []
@@ -54,7 +59,7 @@ final class CardModel: ObservableObject {
         onAnswered?()
     }
 
-    var hasUsage: Bool { Config.shared.showUsage && !(claude.isEmpty && codex.isEmpty) }
+    var hasUsage: Bool { Config.shared.showUsage && !(claude.isEmpty && codex.isEmpty && grok.isEmpty) }
     var hasContent: Bool { !asks.isEmpty || !rows.isEmpty || hasUsage }
 }
 
@@ -70,7 +75,13 @@ private enum S {
     static let digits = Font.system(size: 11, weight: .medium).monospacedDigit()
 }
 
-@MainActor private func agentName(_ a: String) -> String { a == "codex" ? L10n.t(.codex) : L10n.t(.claudeCode) }
+@MainActor private func agentName(_ a: String) -> String {
+    switch a {
+    case "codex": return L10n.t(.codex)
+    case "grok":  return "Grok Bot"
+    default:      return L10n.t(.claudeCode)
+    }
+}
 
 private func clock(_ secs: Int) -> String { String(format: "%d:%02d", secs / 60, secs % 60) }
 
@@ -174,6 +185,7 @@ struct CardView: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .environment(\.cardVisible, model.visible)
     }
 
     static let width = S.width
@@ -440,12 +452,23 @@ private struct SessionRowView: View {
 
 /// A band of light sweeping across the label while the session works — the
 /// "Thinking" shimmer of the dot-matrix badge.
+private struct CardVisibleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var cardVisible: Bool {
+        get { self[CardVisibleKey.self] }
+        set { self[CardVisibleKey.self] = newValue }
+    }
+}
+
 private struct Shimmer: ViewModifier {
     let on: Bool
+    @Environment(\.cardVisible) private var visible
     @State private var x: CGFloat = -1
 
     func body(content: Content) -> some View {
-        if on, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if on, visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             content
                 .overlay(
                     GeometryReader { g in
@@ -459,6 +482,7 @@ private struct Shimmer: ViewModifier {
                     .allowsHitTesting(false)
                 )
                 .onAppear {
+                    x = -1
                     withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { x = 1 }
                 }
         } else {
@@ -487,6 +511,9 @@ private struct UsageView: View {
             }
             if only == nil || only == "codex" {
                 if !model.codex.isEmpty { UsageLine(name: "Codex", usage: model.codex, now: model.now) }
+            }
+            if only == nil || only == "grok" {
+                if !model.grok.isEmpty { UsageLine(name: "Grok", usage: model.grok, now: model.now) }
             }
         }
     }
