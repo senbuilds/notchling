@@ -19,9 +19,7 @@
 
 <br>
 
-<img src="docs/media/island.png" width="780" alt="灵动岛显示 Claude Code 正在思考，旁边的小圆圈里是一个 Grok Bot 会话">
-
-<img src="docs/media/hero-zh.gif" width="780" alt="Claude Code 工作时刘海变成胶囊，需要授权时弹出卡片，悬停时列出所有会话">
+<img src="docs/media/island-hero.gif" width="780" alt="摄像头旁边的灵动岛：Claude Code 依次思考、执行命令、回复、请求授权、完成，旁边小圆圈里是一个 Grok Bot 会话">
 
 </div>
 
@@ -29,7 +27,9 @@
 
 我平时会同时开好几个 Claude Code 和 Codex 会话，各占一个终端。它们干几分钟就会停下来要权限，或者已经干完了，我往往要过十来分钟切回去才发现。
 
-所以做了 Notchling，把这些状态放到刘海上。agent 干活时，刘海两边稍微长出一点：左边是图标，表示它在做什么；右边是计时。需要你处理或者干完的时候，会响一声。权限请求直接在刘海里弹出卡片，点一下就能允许或拒绝，不用切走当前窗口。
+所以做了 Notchling，把这些状态放到屏幕顶部、摄像头周围。agent 干活时，摄像头旁边的小点阵会显示是哪个 agent、它在做什么，另一边用一个词写出状态。agent 需要你处理时，点阵变黄并响一声；干完时变绿。权限请求直接在那里弹出卡片，点一下就能允许或拒绝，不用切走当前窗口。
+
+带灵动岛开孔的 MacBook、带刘海的 MacBook 和外接显示器都能用，支持 Claude Code、Codex 和 Grok Bot。
 
 ## 功能
 
@@ -47,12 +47,25 @@
 新款 MacBook Pro 的摄像头是一个小开孔，不再是刘海。Notchling 会根据屏幕的安全区域量出开孔大小，自动换成灵动岛的样式；有刘海的 MacBook 和没有刘海的显示器，仍然是上面介绍的样子。
 
 - 灵动岛的尺寸和 macOS 自己显示实时活动时一样：高 33 pt，离屏幕上沿 6.5 pt，两端全圆，外面有一圈细描边，agent 工作时描边会缓慢地明暗变化。
-- 摄像头左边是一个圆形点阵，显示是哪个 agent 在工作：Claude Code 是星号，Codex 是 `>_`，Grok Bot 是字母 G。状态在图标里表现：思考时光从中心往外扩散，跑工具时点在闪，输出回复时一道光扫过。需要你处理时图标变黄并闪烁，出错时变红，完成时变绿。
+- 摄像头左边是一个圆形点阵，显示是哪个 agent 在工作：Claude Code 是星号，Codex 是 `>_`，Grok Bot 是字母 G，各用自己的颜色。状态在图标里表现：思考时光从中心往外扩散，跑工具时点在闪，输出回复时一道光扫过。需要你处理时图标变黄并闪烁，出错时变红，完成时变绿。
+
+  <img src="docs/media/island-agents.gif" width="720" alt="三个图标：Claude Code 在思考，Codex 在跑工具，Grok Bot 在回复">
+
+  <img src="docs/media/island-states.gif" width="720" alt="同一个图标的所有状态：思考、执行、回复、等待授权、出错、完成">
+
 - 摄像头右边用一个英文单词写出状态（*Thinking*、*Running*、*Approve?*），上面有一道光从左往右扫过。左右两边各按自己的内容定宽。
 - 如果还有第二个会话在工作，它会显示成灵动岛旁边的一个小圆圈，和 iPhone 同时显示两个实时活动的方式一样。鼠标移到灵动岛或小圆圈上，会弹出那一个会话的卡片。
 - macOS 自己在灵动岛里显示内容时（正在播放、iPhone 的实时活动），Notchling 会退到它旁边的小圆圈里，不会被盖住。为了知道系统的灵动岛在哪里，agent 工作期间 Notchling 大约每秒查看一次屏幕顶部的一条像素，这需要"屏幕录制"权限。不给这个权限，其他功能照常可用，只是系统的灵动岛可能会盖住 Notchling。
 
+  <img src="docs/media/island-aside.gif" width="720" alt="macOS 开始显示正在播放，Notchling 收进摄像头，再以小圆圈的形式出现在系统灵动岛旁边，之后恢复">
+
+这一节的动画都是从 [`docs/demo/island.html`](docs/demo/island.html) 录制的，它用 App 里同样的尺寸、颜色和节奏画出灵动岛。下载后用浏览器打开就能看到实时效果（`?scene=hero`、`agents`、`states` 或 `aside`）。
+
 ## 截图
+
+在有刘海的 MacBook 上，刘海本身会长成胶囊：
+
+<img src="docs/media/hero-zh.gif" width="780" alt="Claude Code 工作时刘海变成胶囊，需要授权时弹出卡片，悬停时列出所有会话">
 
 <table>
 <tr>
@@ -175,7 +188,8 @@ curl -fsSL https://raw.githubusercontent.com/senbuilds/notchling/main/uninstall.
   "islandBottomGap": 0.5,    // 灵动岛到菜单栏底边（pt）
   "keylineWidth": 1,         // 描边宽度（pt）
   "keylineAlpha": 0.16,
-  "keylineTint": "system"    // "system"（灰色）| "state"（按状态着色）
+  "keylineTint": "system",   // "system"（灰色）| "state"（按状态着色）
+  "agentColors": true        // 干活时按 agent 着色：Claude 橙、Codex 绿、Grok 银白
 }
 ```
 

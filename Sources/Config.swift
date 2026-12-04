@@ -36,6 +36,9 @@ struct Config {
     /// "system" = that grey, breathing in brightness; "state" = tinted with the
     /// state's colour (WidgetKit keylineTint).
     var keylineTint = "system"
+    /// While working, colour the island by agent (Claude orange, Codex green,
+    /// Grok silver) instead of by state.
+    var agentColors = true
     /// Look for macOS's own Live Activity in the island (Now Playing, iPhone
     /// activities) and step aside into the circle beside it. Needs Screen Recording.
     var detectSystemIsland = true
@@ -93,6 +96,7 @@ struct Config {
         if let v = num("keylineWidth")    { c.keylineWidth = v }
         if let v = num("keylineAlpha")    { c.keylineAlpha = v }
         if let v = obj["keylineTint"] as? String  { c.keylineTint = v }
+        if let v = obj["agentColors"] as? Bool    { c.agentColors = v }
         if let v = num("islandHeight")    { c.islandHeight = v }
         if let v = obj["detectSystemIsland"] as? Bool { c.detectSystemIsland = v }
         if let v = obj["ambient"] as? Bool        { c.ambient = v }
@@ -120,5 +124,5 @@ struct Config {
 }
 
 enum Version {
-    static let string = "2.2.0"
+    static let string = "2.2.1"
 }

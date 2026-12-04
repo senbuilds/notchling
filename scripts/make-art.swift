@@ -10,6 +10,8 @@ import AppKit
 
 let amber = NSColor(srgbRed: 1.0, green: 172 / 255, blue: 38 / 255, alpha: 1)
 let teal  = NSColor(srgbRed: 64 / 255, green: 200 / 255, blue: 224 / 255, alpha: 1)
+let claudeOrange = NSColor(srgbRed: 215 / 255, green: 119 / 255, blue: 87 / 255, alpha: 1)
+let grokSilver   = NSColor(srgbRed: 222 / 255, green: 226 / 255, blue: 234 / 255, alpha: 1)
 
 /// level 0 = unlit, 1 = the hue, up to 2 = toward white.
 func ink(_ h: NSColor, _ level: CGFloat) -> NSColor {
@@ -141,7 +143,7 @@ render(1600, 520, to: "docs/media/island.png") { ctx in
     // Claude's mark, thinking: the ripple caught passing through it.
     let markSide = 20 * s
     let markCenter = CGPoint(x: cx - cam / 2 - 6 * s - markSide / 2, y: cy)
-    disc(ctx, center: markCenter, side: markSide, n: 7, hue: amber) { r, c, d in
+    disc(ctx, center: markCenter, side: markSide, n: 7, hue: claudeOrange) { r, c, d in
         guard claudeMark.contains(r * 7 + c) else { return 0 }
         let wave = exp(-pow((d - 1.4) / 0.7, 2))
         return 0.5 + 1.45 * wave + (d < 0.5 ? 0.8 : 0)
@@ -156,8 +158,8 @@ render(1600, 520, to: "docs/media/island.png") { ctx in
                           colors: [NSColor.clear.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor] as CFArray,
                           locations: [0, 0.5, 1])!
     ctx.beginTransparencyLayer(in: lit, auxiliaryInfo: nil)
-    ctx.setShadow(offset: .zero, blur: 6 * s, color: amber.withAlphaComponent(0.9).cgColor)
-    (word as NSString).draw(at: textOrigin, withAttributes: [.font: font, .foregroundColor: ink(amber, 1.55)])
+    ctx.setShadow(offset: .zero, blur: 6 * s, color: claudeOrange.withAlphaComponent(0.9).cgColor)
+    (word as NSString).draw(at: textOrigin, withAttributes: [.font: font, .foregroundColor: ink(claudeOrange, 1.55)])
     ctx.setShadow(offset: .zero, blur: 0, color: nil)   // the mask must not cast a glow of its own
     ctx.setBlendMode(.destinationIn)
     // Extend both ends: outside the band the lit copy must be cleared too.
@@ -170,7 +172,7 @@ render(1600, 520, to: "docs/media/island.png") { ctx in
     // A second agent waits beside it: Grok, running.
     let bubble = CGRect(x: pill.maxX + 6 * s, y: cy - h / 2, width: h, height: h)
     capsule(bubble)
-    disc(ctx, center: CGPoint(x: bubble.midX, y: bubble.midY), side: markSide, n: 7, hue: teal) { r, c, _ in
+    disc(ctx, center: CGPoint(x: bubble.midX, y: bubble.midY), side: markSide, n: 7, hue: grokSilver) { r, c, _ in
         guard grokMark.contains(r * 7 + c) else { return 0 }
         return [3, 13, 23, 24, 25, 39].contains(r * 7 + c) ? 1.8 : 1.0
     }

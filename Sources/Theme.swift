@@ -20,7 +20,7 @@ struct Theme {
     var error: NSColor
     var compacting: NSColor
 
-    private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> NSColor {
+    static func rgb(_ r: Int, _ g: Int, _ b: Int) -> NSColor {
         NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
     }
 
@@ -51,6 +51,19 @@ struct Theme {
         error:      rgb(231, 130, 132),  // red
         compacting: rgb(186, 187, 241)   // lavender
     )
+
+    /// While an agent works, its own colour says who is working; yellow, red
+    /// and green are kept for "needs you", "failed" and "done". Config
+    /// `agentColors: false` goes back to one colour per state.
+    static func working(_ agent: String, _ fallback: NSColor) -> NSColor {
+        guard Config.shared.agentColors else { return fallback }
+        switch agent {
+        case "claude": return rgb(215, 119, 87)    // Claude Code's terminal orange
+        case "codex":  return rgb(16, 163, 127)    // Codex green
+        case "grok":   return rgb(222, 226, 234)   // Grok silver
+        default:       return fallback
+        }
+    }
 
     static var current: Theme {
         Config.shared.theme == "catppuccin" ? catppuccin : system

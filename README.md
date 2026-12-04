@@ -19,9 +19,7 @@ A notch and Dynamic Island status indicator for Claude Code, Codex and Grok Bot 
 
 <br>
 
-<img src="docs/media/island.png" width="780" alt="The Dynamic Island showing Claude Code thinking, with a Grok Bot session in a circle beside it">
-
-<img src="docs/media/hero.gif" width="780" alt="The notch grows into a capsule while Claude Code works, opens a card for an approval, and lists every session on hover">
+<img src="docs/media/island-hero.gif" width="780" alt="The island beside the camera: Claude Code thinks, runs a command, replies, asks for approval and finishes, while a Grok Bot session waits in a circle beside it">
 
 </div>
 
@@ -29,7 +27,9 @@ A notch and Dynamic Island status indicator for Claude Code, Codex and Grok Bot 
 
 I usually have a few Claude Code and Codex sessions running at once, each in its own terminal. They work for a few minutes and then stop to ask for a permission, or they finish, and I find out ten minutes later when I happen to switch back.
 
-Notchling shows their status in the MacBook notch. While an agent works, the notch grows a little: an icon for what it's doing on the left, a timer on the right. When it needs you or finishes, it plays a short chime. A permission request opens a card in the notch, and you can allow or deny it without leaving the window you're in.
+Notchling shows their status at the top of the screen, around the camera. While an agent works, a small dot-matrix display beside the camera shows which agent it is and what it is doing, and a word on the other side names the state. When an agent needs you, the display turns yellow and a short chime plays; when it is done, it turns green. A permission request opens a card right there, and you can allow or deny it without leaving the window you're in.
+
+It works on MacBooks with a Dynamic Island camera cutout, on MacBooks with a notch, and on external displays, and it follows Claude Code, Codex and Grok Bot.
 
 ## What it does
 
@@ -47,12 +47,25 @@ Notchling shows their status in the MacBook notch. While an agent works, the not
 Newer MacBook Pros have a small camera cutout instead of a notch. Notchling measures the cutout from the screen's safe area and switches to an island layout on its own; MacBooks with a notch and displays without one keep the layout above.
 
 - The island is drawn to the same size as the one macOS uses for its own Live Activities: 33 pt tall, 6.5 pt below the top edge, fully rounded, with a thin keyline that slowly brightens and dims while an agent works.
-- On the left of the camera is a round dot-matrix display that shows which agent is working: an asterisk for Claude Code, `>_` for Codex, a G for Grok Bot. The state plays inside the mark: light ripples out while it thinks, dots flicker while it runs a tool, a band sweeps across while it writes. When it needs you, the mark turns yellow and pulses; when it fails, it turns red; when it finishes, it turns green.
+- On the left of the camera is a round dot-matrix display that shows which agent is working: an asterisk for Claude Code, `>_` for Codex, a G for Grok Bot, each in its own colour. The state plays inside the mark: light ripples out while it thinks, dots flicker while it runs a tool, a band sweeps across while it writes. When it needs you, the mark turns yellow and pulses; when it fails, it turns red; when it finishes, it turns green.
+
+  <img src="docs/media/island-agents.gif" width="720" alt="The three marks: Claude Code thinking, Codex running a tool, Grok Bot replying">
+
+  <img src="docs/media/island-states.gif" width="720" alt="One mark in every state: thinking, running, replying, waiting for approval, failed, done">
+
 - On the right of the camera is the state in a word (*Thinking*, *Running*, *Approve?*) with a band of light moving through it. Each side is only as wide as what it holds.
 - If a second session is busy, it appears as a small circle beside the island, the way iPhone shows a second Live Activity. Hovering over the island or the circle opens a card for that session only.
 - When macOS shows its own activity in the island (Now Playing, an iPhone Live Activity), Notchling moves into the circle beside it instead of being covered. To see where the system's island is, Notchling looks at one strip of pixels at the top of the screen about once a second while an agent is active. This needs the Screen Recording permission. Without it, everything else still works, but the system's island can cover Notchling's.
 
+  <img src="docs/media/island-aside.gif" width="720" alt="macOS starts showing Now Playing; Notchling folds into the camera and reappears as a circle beside the system's island, then comes back">
+
+The animations in this section are recorded from [`docs/demo/island.html`](docs/demo/island.html), which draws the island with the app's own sizes, colours and timings. Download it and open it in a browser to watch it live (`?scene=hero`, `agents`, `states` or `aside`).
+
 ## Screenshots
+
+On MacBooks with a notch, the notch itself grows into the capsule:
+
+<img src="docs/media/hero.gif" width="780" alt="The notch grows into a capsule while Claude Code works, opens a card for an approval, and lists every session on hover">
 
 <table>
 <tr>
@@ -175,7 +188,8 @@ Settings live in `~/.config/notchling.json`. All keys are optional, and changes 
   "islandBottomGap": 0.5,    // island to menu bar bottom (pt)
   "keylineWidth": 1,         // the island's outline (pt)
   "keylineAlpha": 0.16,
-  "keylineTint": "system"    // "system" (grey) | "state" (tinted by state)
+  "keylineTint": "system",   // "system" (grey) | "state" (tinted by state)
+  "agentColors": true        // while working: Claude orange, Codex green, Grok silver
 }
 ```
 

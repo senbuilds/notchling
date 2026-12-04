@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notchling — Dynamic Island demo</title>
+<!--
+  A replica of Notchling's Dynamic Island, drawn on a canvas with the app's
+  own numbers: pill 33 pt tall, 6.5 pt below the top edge, 59 pt camera
+  cutout, a 7×7 round dot matrix (20 pt), the state word at 12.5 pt, the
+  keyline at 1 pt / 16 % white. Dot brightness, per-state patterns and
+  timings follow Sources/AgentGlyph.swift and Sources/IslandView.swift.
+
+  Open it in a browser to watch it live; docs/demo/record-island.mjs drives
+  the virtual clock (window.demo.step) to record the README GIFs.
+
+  ?scene=hero | agents | states | aside
+-->
+<style>
+  html, body { margin: 0; background: #0c0c0e; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const P = new URLSearchParams(location.search);
+const SCENE = P.get('scene') || 'hero';
+const RECORD = P.get('record') === '1';
+const S = 3;                                    // 1 pt = 3 css px
+
+// ---------- colours (Theme.swift) ----------
+const C = {
+  claude: [215, 119, 87],  codex: [16, 163, 127], grok: [222, 226, 234],
+  approve: [255, 214, 10], error: [255, 69, 58],  done: [48, 209, 88],
+};
+/** level 0 = unlit (15 %), 1 = the hue, up to 2 = toward white */
+function ink(h, l) {
+  if (l <= 1) { const k = 0.15 + 0.85 * Math.max(0, l); return h.map(v => v * k); }
+  const w = Math.min(1, l - 1) * 0.8;
+  return h.map(v => v + (255 - v) * w);
+}
+const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+// ---------- marks (AgentGlyph.swift) ----------
+const bm = rows => { const s = new Set(); rows.forEach((r, i) => [...r].forEach((ch, j) => ch === '#' && s.add(i * 7 + j))); return s; };
+const MARK = {
+  claude: bm(['...#...', '.#.#.#.', '..###..', '#######', '..###..', '.#.#.#.', '...#...']),
+  codex:  bm(['.......', '.#.....', '..#....', '...#...', '..#....', '.#.###.', '.......']),
+  grok:   bm(['..###..', '.#...#.', '#......', '#..###.', '#....#.', '.#...#.', '..###..']),
+};
+const dist = i => Math.hypot(Math.floor(i / 7) - 3, (i % 7) - 3);
+const IN_DISC = [...Array(49).keys()].map(i => dist(i) <= 3.2);
+
+// deterministic twinkle schedule
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const TWINKLE = (() => { const r = rng(0x5EED); return [...Array(49)].map(() => ({ on: r() < 0.8, period: 1.1 + r() * 1.4, at: r() * 0.75, peak: 1.2 + r() * 0.8 })); })();
+
+/** One flash inside a repeating cycle: base → peak (rise) → base (fall). */
+function flash(t, period, at, rise, fall, base, peak) {
+  const p = (t % period) / period;
+  if (p < at || p > at + rise + fall) return base;
+  if (p < at + rise) return base + (peak - base) * (p - at) / rise;
+  return peak + (base - peak) * (p - at - rise) / fall;
+}
+const ease = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+
+/** Brightness of dot i for an agent in a state, at time t (s since the state began). */
+function level(i, agent, state, t) {
+  const mark = MARK[agent], on = mark.has(i), base = on ? 0.5 : 0;
+  const d = dist(i), r = Math.floor(i / 7), c = i % 7;
+  switch (state) {
+    case 'thinking': return on ? flash(t, 1.9, d * 0.14, 0.07, 0.32, base, Math.max(0.35, 2.0 - d * 0.38 + 0.3)) : 0;
+    case 'running':  { const w = TWINKLE[i]; return on && w.on ? flash(t, w.period, w.at, 0.06, 0.34, base, w.peak) : base; }
+    case 'replying': return on ? flash(t, 1.3, c * 0.1, 0.06, 0.26, base, 1.9 - Math.abs(r - 3) * 0.2) : 0;
+    case 'approve': case 'question': { const p = (t % 1.2) / 1.2; const e = ease(p < 0.5 ? p * 2 : 2 - p * 2); return on ? 1.9 + (0.6 - 1.9) * e : 0; }
+    case 'error':    return on ? 1.7 : 0;
+    case 'done': {
+      if (!on) return 0;
+      const order = [...mark].sort((a, b) => (a % 7) - (b % 7) || a - b), k = order.indexOf(i);
+      const start = k * 0.06; if (t < start) return 0;
+      return t < start + 0.12 ? 1.8 * (t - start) / 0.12 : 1.7;
+    }
+  }
+  return base;
+}
+function hueOf(agent, state) {
+  return state === 'approve' || state === 'question' ? C.approve : state === 'error' ? C.error : state === 'done' ? C.done : C[agent];
+}
+
+// ---------- drawing ----------
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+function size(w, h) { const dpr = RECORD ? 2 : devicePixelRatio; cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px'; g.setTransform(dpr, 0, 0, dpr, 0, 0); }
+
+function backdrop(w, h) {
+  g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let x = 14; x < w; x += 22) for (let y = 11; y < h; y += 22) { g.beginPath(); g.arc(x, y, 1.1, 0, 7); g.fill(); }
+}
+/** The top of a MacBook screen: a dark, softly lit wallpaper and the menu bar line. */
+function screenTop(x, y, w, h) {
+  const grd = g.createLinearGradient(0, y, 0, y + h);
+  grd.addColorStop(0, '#1b2233'); grd.addColorStop(1, '#0e121b');
+  g.fillStyle = grd; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(255,255,255,0.55)';
+  g.font = `500 ${12 * S * 0.9}px -apple-system, system-ui, sans-serif`;
+  g.textBaseline = 'middle';
+}
+
+function matrix(cx, cy, side, agent, state, t) {
+  const pitch = side / 7, r = pitch * 0.43;
+  const hue = hueOf(agent, state);
+  for (let i = 0; i < 49; i++) {
+    if (!IN_DISC[i]) continue;
+    const l = level(i, agent, state, t);
+    const x = cx - side / 2 + (i % 7 + 0.5) * pitch, y = cy - side / 2 + (Math.floor(i / 7) + 0.5) * pitch;
+    g.save();
+    if (l > 0.55) { g.shadowColor = rgb(hue, Math.min(1, l * 0.55)); g.shadowBlur = r * 2.6 * Math.min(1.6, l); }
+    g.fillStyle = rgb(ink(hue, l));
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.restore();
+  }
+}
+
+function capsule(x, y, w, h, keyAlpha) {
+  const rr = h / 2;
+  g.save();
+  g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 18; g.shadowOffsetY = 6;
+  g.fillStyle = '#000'; g.beginPath(); g.roundRect(x, y, w, h, rr); g.fill();
+  g.restore();
+  g.strokeStyle = `rgba(255,255,255,${keyAlpha})`; g.lineWidth = 1 * S;
+  g.beginPath(); g.roundRect(x - 0.5 * S, y - 0.5 * S, w + S, h + S, rr + 0.5 * S); g.stroke();
+}
+
+const WORD = { thinking: 'Thinking', running: 'Running', replying: 'Replying', approve: 'Approve?', question: 'Has a question', error: 'Tool failed', done: 'Done' };
+const FONT = `600 ${12.5 * S}px -apple-system, "SF Pro Text", system-ui, sans-serif`;
+const textW = s => { g.font = FONT; return g.measureText(s).width; };
+
+function word(x, cy, text, agent, state, t) {
+  g.font = FONT; g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText(text, x, cy);
+  const w = g.measureText(text).width, hue = hueOf(agent, state);
+  const hot = hue.map(v => v + (255 - v) * 0.55);
+  let alpha = 1, a0, a1;
+  if (state === 'approve' || state === 'question' || state === 'error') {   // whole word, pulsing
+    const p = (t % 1.2) / 1.2; alpha = 1 - 0.75 * ease(p < 0.5 ? p * 2 : 2 - p * 2); a0 = -1; a1 = 2;
+  } else if (state === 'done') { a0 = -1; a1 = 2; }
+  else { const p = ease((t % 1.9) / 1.9); a0 = -0.5 + 1.5 * p; a1 = a0 + 0.5; }       // band sweeping
+  const band = g.createLinearGradient(x + w * a0, 0, x + w * a1, 0);
+  band.addColorStop(0, rgb(hot, 0)); band.addColorStop(0.5, rgb(hot, alpha)); band.addColorStop(1, rgb(hot, 0));
+  g.save();
+  g.shadowColor = rgb(hue, 0.9 * alpha); g.shadowBlur = 4 * S;
+  g.fillStyle = band; g.fillText(text, x, cy);
+  g.restore();
+}
+
+/** Springy number: follows target with a critically damped spring. */
+function spring(v, target, vel, dt, k = 240, c = 24) { const a = k * (target - v) - c * vel; vel += a * dt; v += vel * dt; return [v, vel]; }
+
+// ---------- the island ----------
+const H = 33 * S, CAM = 59 * S, PAD = 6 * S, GLYPH = 20 * S, END = 11.5 * S, TOP = 6.5 * S;
+function wings(text) { return [PAD + GLYPH + (H - GLYPH) / 2, PAD + textW(text) + 2 * S + END]; }
+
+function island(cx, top, st, t, extra) {
+  // st: { agent, state, since, L, R, vL, vR, bubble: {agent,state,since,a}, system: {a} }
+  const [tl, tr] = wings(WORD[st.state]);
+  const sys = extra.system || 0;                                // 0…1 how far macOS's pill has opened
+  const own = extra.own === undefined ? 1 : extra.own;          // 0…1 how open Notchling's pill is
+  [st.L, st.vL] = spring(st.L, tl, st.vL, extra.dt);
+  [st.R, st.vR] = spring(st.R, tr, st.vR, extra.dt);
+  const cy = top + TOP + H / 2;
+  const keyA = 0.16 * (0.5 + 1.2 * (0.5 - 0.5 * Math.cos(t / 3.2 * 2 * Math.PI)));
+
+  if (sys > 0.001) {                                           // macOS Now Playing pill, opening from the camera
+    const w = CAM + 2 * 36.75 * S * sys, x = cx - w / 2;
+    capsule(x, top + TOP, w, H, 0);
+    g.save(); g.globalAlpha = Math.max(0, (sys - 0.55) / 0.45);
+    const art = 20 * S, ax = x + END, ay = cy - art / 2;
+    const ag = g.createLinearGradient(ax, ay, ax + art, ay + art);
+    ag.addColorStop(0, '#e06b5a'); ag.addColorStop(1, '#6d3fa8');
+    g.fillStyle = ag; g.beginPath(); g.roundRect(ax, ay, art, art * 0.8, 3 * S); g.fill();
+    g.fillStyle = 'rgba(230,225,215,0.85)';
+    for (let i = 0; i < 6; i++) {
+      const bh = (6 + 9 * Math.abs(Math.sin(t * 5 + i * 1.3))) * S, bx = x + w - END - 18 * S + i * 3.2 * S;
+      g.beginPath(); g.roundRect(bx, cy - bh / 2, 1.8 * S, bh, S); g.fill();
+    }
+    g.restore();
+  }
+  // Notchling's own pill: folds into the camera before macOS's opens
+  if (own > 0.001) {
+    const L = st.L * own, R = st.R * own;
+    capsule(cx - CAM / 2 - L, top + TOP, L + CAM + R, H, keyA * own);
+    g.save(); g.globalAlpha = Math.pow(own, 3);
+    g.beginPath(); g.roundRect(cx - CAM / 2 - L, top + TOP, L + CAM + R, H, H / 2); g.clip();   // content stays inside
+    const ts = t - st.since;
+    matrix(cx - CAM / 2 - PAD - GLYPH / 2, cy, GLYPH, st.agent, st.state, ts);
+    word(cx + CAM / 2 + PAD, cy + 0.5 * S, WORD[st.state], st.agent, st.state, ts);
+    g.restore();
+  }
+  // the detached circle: a second session, or this one beside macOS's pill
+  const pillRight = sys > 0.001 ? cx + CAM / 2 + 36.75 * S * sys : cx + CAM / 2 + st.R * own;
+  const b = extra.bubble;
+  if (b && b.a > 0.001) {
+    const bx = pillRight + 6 * S, by = top + TOP;
+    g.save(); g.globalAlpha = b.a;
+    const sc = 0.6 + 0.4 * b.a;
+    g.translate(bx + H / 2, by + H / 2); g.scale(sc, sc); g.translate(-(bx + H / 2), -(by + H / 2));
+    capsule(bx, by, H, H, keyA);
+    matrix(bx + H / 2, by + H / 2, GLYPH, b.agent, b.state, t - b.since);
+    g.restore();
+  }
+  // the camera, behind black glass
+  g.fillStyle = 'rgba(14,16,26,1)'; g.beginPath(); g.arc(cx + 15.5 * S, cy, 3.5 * S, 0, 7); g.fill();
+}
+
+// ---------- scenes ----------
+const scenes = {
+  // One Claude session through its states, a Grok session beside it.
+  hero: {
+    w: 900, h: 260,
+    timeline: [[0, 'thinking'], [3.2, 'running'], [6.4, 'replying'], [8.6, 'approve'], [11.6, 'running'], [13.8, 'done']],
+    duration: 16.4,
+    init() { this.st = { agent: 'claude', state: 'thinking', since: 0, L: 0, R: 0, vL: 0, vR: 0 }; const [l, r] = wings('Thinking'); this.st.L = l; this.st.R = r; },
+    draw(t, dt) {
+      backdrop(this.w, this.h);
+      screenTop(0, 0, this.w, 0);
+      let cur = this.timeline[0];
+      for (const e of this.timeline) if (t >= e[0]) cur = e;
+      if (this.st.state !== cur[1]) { this.st.state = cur[1]; this.st.since = cur[0]; }
+      const bubble = { agent: 'grok', state: t < 8.6 ? 'thinking' : 'running', since: t < 8.6 ? 0 : 8.6, a: Math.min(1, Math.max(0, (t - 1.2) / 0.4)) * (t > 15.6 ? Math.max(0, 1 - (t - 15.6) / 0.4) : 1) };
+      // centre the pill and its circle as one group
+      island(this.w / 2 - (6 * S + H) / 2 + (this.st.L - this.st.R) / 2, 70, this.st, t, { dt, bubble, system: 0 });
+      caption(this.w / 2, 205, { thinking: 'Claude Code is thinking', running: 'Running a command', replying: 'Writing the reply', approve: 'Waiting for your approval', done: 'Done' }[cur[1]] + ' — Grok Bot busy in the circle');
+    },
+  },
+  // The three agents' marks, each in a working state, large.
+  agents: {
+    w: 900, h: 330, duration: 7.6,
+    init() {},
+    draw(t) {
+      backdrop(this.w, this.h);
+      const list = [['claude', 'thinking', 'Claude Code'], ['codex', 'running', 'Codex'], ['grok', 'replying', 'Grok Bot']];
+      list.forEach(([a, s, name], k) => {
+        const cx = this.w / 2 + (k - 1) * 260, cy = 145, d = 150;
+        g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 24; g.fillStyle = '#000';
+        g.beginPath(); g.arc(cx, cy, d / 2 + 22, 0, 7); g.fill(); g.restore();
+        g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, d / 2 + 23, 0, 7); g.stroke();
+        matrix(cx, cy, d, a, s, t);
+        g.font = `600 17px -apple-system, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillText(name, cx, 272);
+        g.font = `500 14px -apple-system, system-ui, sans-serif`; g.fillStyle = 'rgba(255,255,255,0.45)';
+        g.fillText({ thinking: 'thinking', running: 'running a tool', replying: 'replying' }[s], cx, 296);
+        g.textAlign = 'left';
+      });
+    },
+  },
+  // Every state of one mark, side by side.
+  states: {
+    w: 900, h: 230, duration: 7.2,
+    init() {},
+    draw(t) {
+      backdrop(this.w, this.h);
+      const list = [['thinking', 'Thinking'], ['running', 'Running'], ['replying', 'Replying'], ['approve', 'Approve?'], ['error', 'Failed'], ['done', 'Done']];
+      list.forEach(([s, name], k) => {
+        const cx = 85 + k * 146, cy = 100, d = 78;
+        g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 16; g.fillStyle = '#000';
+        g.beginPath(); g.arc(cx, cy, d / 2 + 14, 0, 7); g.fill(); g.restore();
+        g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, d / 2 + 15, 0, 7); g.stroke();
+        const ts = s === 'done' ? (t % 3.6) : t;
+        const shake = s === 'error' ? (t % 2.4 < 0.4 ? Math.sin((t % 2.4) / 0.4 * Math.PI * 5) * 3 * (1 - (t % 2.4) / 0.4) : 0) : 0;
+        matrix(cx + shake, cy, d, 'claude', s, ts);
+        g.font = `600 15px -apple-system, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillText(name, cx, 186);
+        g.textAlign = 'left';
+      });
+    },
+  },
+  // macOS shows Now Playing: Notchling moves into the circle, then comes back.
+  aside: {
+    w: 900, h: 260, duration: 9,
+    init() { this.st = { agent: 'claude', state: 'running', since: 0, L: 0, R: 0, vL: 0, vR: 0 }; const [l, r] = wings('Running'); this.st.L = l; this.st.R = r; },
+    draw(t, dt) {
+      backdrop(this.w, this.h);
+      // fold, open, bud — then the same backwards
+      const ramp = (a, b) => ease(Math.min(1, Math.max(0, (t - a) / (b - a))));
+      const own = 1 - ramp(2.0, 2.3) + ramp(7.0, 7.35);
+      const sys = ramp(2.3, 2.7) - ramp(6.6, 7.0);
+      const bubble = { agent: 'claude', state: 'running', since: 0, a: ramp(2.6, 2.95) - ramp(6.3, 6.6) };
+      island(this.w / 2, 70, this.st, t, { dt, bubble, system: sys, own });
+      caption(this.w / 2, 205, sys > 0.5 ? 'macOS shows Now Playing — Notchling steps aside into the circle' : 'Claude Code running a command');
+    },
+  },
+};
+
+function caption(cx, y, text) {
+  g.font = `500 15px -apple-system, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillText(text, cx, y); g.textAlign = 'left';
+}
+
+// ---------- clock ----------
+const sc = scenes[SCENE];
+size(sc.w, sc.h); sc.init();
+let T = 0;
+function step(dt) { T += dt; sc.draw(T % sc.duration, dt); }
+window.demo = { ready: true, view: () => ({ w: sc.w, h: sc.h }), duration: () => sc.duration, step, reset: () => { T = 0; sc.init(); } };
+if (!RECORD) { let last = performance.now(); (function loop(now) { step(Math.min(0.05, (now - last) / 1000)); last = now; requestAnimationFrame(loop); })(last); }
+else step(0);
+</script>
+</body>
+</html>

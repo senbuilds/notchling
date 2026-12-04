@@ -6,8 +6,8 @@
   <key>CFBundleDisplayName</key><string>Notchling</string>
   <key>CFBundleIdentifier</key><string>io.github.senbuilds.notchling</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleVersion</key><string>2.2.0</string>
-  <key>CFBundleShortVersionString</key><string>2.2.0</string>
+  <key>CFBundleVersion</key><string>2.2.1</string>
+  <key>CFBundleShortVersionString</key><string>2.2.1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>Notchling</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

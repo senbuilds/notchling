@@ -161,10 +161,10 @@ func classify(_ s: SessionState) -> (Phase, String, NSColor) {
     case "question":   return (.question, L10n.t(.question), th.permission)
     case "error":      return (.error, errorLabel(s.detail), th.error)
     case "failed":     return (.failed, L10n.t(.toolFailed), th.error)
-    case "compacting": return (.compacting, L10n.t(.compacting), th.compacting)
-    case "tool":       let (l, c) = describe(tool: s.tool); return (.tool, l, c)
-    case "streaming":  return (.streaming, L10n.t(.streaming), th.streaming)
-    case "working":    return (.working, L10n.t(.thinking), th.thinking)
+    case "compacting": return (.compacting, L10n.t(.compacting), Theme.working(s.agent, th.compacting))
+    case "tool":       let (l, c) = describe(tool: s.tool); return (.tool, l, Theme.working(s.agent, c))
+    case "streaming":  return (.streaming, L10n.t(.streaming), Theme.working(s.agent, th.streaming))
+    case "working":    return (.working, L10n.t(.thinking), Theme.working(s.agent, th.thinking))
     case "done":       return (.done, L10n.t(.done), th.done)
     default:           return (.idle, L10n.t(.idleState), NSColor.white.withAlphaComponent(0.35))
     }
@@ -374,14 +374,14 @@ final class Monitor {
         } else if let s = sessions.first(where: { $0.state == "failed" }) {
             fill(s, .failed, { L10n.t(.toolFailed) }, th.error)
         } else if let s = sessions.first(where: { $0.state == "compacting" }) {
-            fill(s, .compacting, { L10n.t(.compacting) }, th.compacting)
+            fill(s, .compacting, { L10n.t(.compacting) }, Theme.working(s.agent, th.compacting))
         } else if let s = sessions.first(where: { $0.state == "tool" }) {
-            let color = describe(tool: s.tool).1
+            let color = Theme.working(s.agent, describe(tool: s.tool).1)
             fill(s, .tool, { describe(tool: s.tool).0 }, color)
         } else if let s = sessions.first(where: { $0.state == "streaming" }) {
-            fill(s, .streaming, { L10n.t(.streaming) }, th.streaming)
+            fill(s, .streaming, { L10n.t(.streaming) }, Theme.working(s.agent, th.streaming))
         } else if let s = sessions.first(where: { $0.state == "working" }) {
-            fill(s, .working, { L10n.t(.thinking) }, th.thinking)
+            fill(s, .working, { L10n.t(.thinking) }, Theme.working(s.agent, th.thinking))
         } else if let s = sessions.filter({ $0.state == "done" }).max(by: { $0.updated < $1.updated }),
                   now.timeIntervalSince1970 - s.updated < doneHold {
             // Show "done" for a few seconds after the most recent completion.
