@@ -229,7 +229,7 @@ const scenes = {
       const bubble = { agent: 'grok', state: t < 8.6 ? 'thinking' : 'running', since: t < 8.6 ? 0 : 8.6, a: Math.min(1, Math.max(0, (t - 1.2) / 0.4)) * (t > 15.6 ? Math.max(0, 1 - (t - 15.6) / 0.4) : 1) };
       // centre the pill and its circle as one group
       island(this.w / 2 - (6 * S + H) / 2 + (this.st.L - this.st.R) / 2, 70, this.st, t, { dt, bubble, system: 0 });
-      caption(this.w / 2, 205, { thinking: 'Claude Code is thinking', running: 'Running a command', replying: 'Writing the reply', approve: 'Waiting for your approval', done: 'Done' }[cur[1]] + ' — Grok Bot busy in the circle');
+      caption(this.w / 2, 205, { thinking: 'Claude Code is thinking', running: 'Running a command', replying: 'Writing the reply', approve: 'Waiting for your approval', done: 'Done' }[cur[1]] + (bubble.a > 0.5 ? ' — Grok Bot busy in the circle' : ''));
     },
   },
   // The three agents' marks, each in a working state, large.
