@@ -35,10 +35,14 @@ struct ScreenShape {
 
     /// Same box as macOS's own island pill: 6.5 pt below the top edge, 0.5 pt
     /// above the menu bar's bottom — 33 pt on this Mac (pixel-measured).
-    @MainActor var pillTop: CGFloat { Config.shared.islandTopGap }
+    /// Island sizes were measured at a 40 pt menu bar (default scaling).
+    /// Under "Larger Text" / "More Space" scaling the system's pill keeps its
+    /// physical size, so it changes in points — scale with the menu bar.
+    var k: CGFloat { safeTop / 40 }
+    @MainActor var pillTop: CGFloat { Config.shared.islandTopGap * k }
     @MainActor var pillHeight: CGFloat {
         if let h = Config.shared.islandHeight { return h }
-        return max(24, safeTop - Config.shared.islandTopGap - Config.shared.islandBottomGap)
+        return max(24, safeTop - (Config.shared.islandTopGap + Config.shared.islandBottomGap) * k)
     }
     /// macOS's compact pill is 132.5 pt across a 59 pt cutout: 36.75 pt a side.
     @MainActor var systemWing: CGFloat { pillHeight * 36.75 / 33 }
@@ -256,8 +260,12 @@ final class SystemIslandProbe {
         // album art, waveform, activity icons — beside the camera.
         let backdropDark = dark(edgeX, midRow) && dark(w - 1 - edgeX, midRow) && dark(edgeX, edgeRow) && dark(w - 1 - edgeX, edgeRow)
         if backdropDark {
+            // Only right beside the camera: macOS's compact content sits
+            // within its 36.75 pt wings, and always has a leading element
+            // (album art, app icon). Menu-bar icons further out once passed
+            // for a pill and pushed a lone Grok session into the circle.
             let camHalf = Int((shape.cutoutWidth / 2 + 2) * scale)
-            let span = Int(110 * scale)                  // widest compact pill side seen
+            let span = Int((shape.cutoutWidth / 2 + 45) * scale)
             var lo = Int.max, hi = Int.min
             for y in stride(from: Int(CGFloat(hh) * 0.25), to: Int(CGFloat(hh) * 0.8), by: 1) {
                 for x in max(0, mid - span)..<min(w, mid + span) where abs(x - mid) > camHalf {
@@ -265,6 +273,7 @@ final class SystemIslandProbe {
                 }
             }
             debugLog("probe: dark backdrop, content \(lo == .max ? "none" : "\(lo)…\(hi)")")
+            if lo != .max, lo > mid - camHalf { debugLog("probe: nothing left of the camera — not a pill"); return nil }
             guard lo != .max else { return nil }
             // Content sits 11.5 pt in from each round end (measured).
             let end = 11.5 * h / 33

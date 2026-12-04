@@ -55,7 +55,8 @@ final class IslandView: NSView {
     private let statusText = CATextLayer()
     private let statusHot  = CATextLayer()
     private let statusMask = CAGradientLayer()
-    private static let statusFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+    /// 12.5 pt at a 40 pt menu bar, scaled with it (see ScreenShape.k).
+    private var statusFont: NSFont { NSFont.systemFont(ofSize: 12.5 * shape.k, weight: .semibold) }
     private let icon    = IconView(frame: .zero)
     private let model: CardModel
     private let card: CardHostingView
@@ -222,8 +223,8 @@ final class IslandView: NSView {
 
         for t in [statusText, statusHot] {
             t.contentsScale = scale
-            t.font = Self.statusFont
-            t.fontSize = Self.statusFont.pointSize
+            t.font = statusFont
+            t.fontSize = statusFont.pointSize
             t.alignmentMode = .left
             t.truncationMode = .none
             t.opacity = 0
@@ -727,7 +728,7 @@ final class IslandView: NSView {
     /// Room between content and the camera cutout. macOS keeps ~7.5 pt; the
     /// hardware pill's round ends also draw over the cutout's square box, so
     /// 1 pt let it bite into the clock's first digit.
-    private var islandPad: CGFloat { 6 }
+    private var islandPad: CGFloat { 6 * shape.k }
 
     /// Each wing as wide as what it holds, content hugging the cutout: the dot
     /// matrix on the left (round end concentric with it), the state word on
@@ -736,11 +737,11 @@ final class IslandView: NSView {
     private func islandWings(_ d: Display) -> (left: CGFloat, right: CGFloat) {
         let h = shape.pillHeight
         let left = islandPad + glyphSide + (h - glyphSide) / 2
-        let right = islandPad + textWidth(d.labelEN, Self.statusFont) + 2 + islandEnd
+        let right = islandPad + textWidth(d.labelEN, statusFont) + 2 + islandEnd
         return (left, right)
     }
     /// The dot matrix's side.
-    private let glyphSide: CGFloat = 20
+    private var glyphSide: CGFloat { 20 * shape.k }
 
     /// Spring the layer to `path` — only when the target moved, see render().
     private func morph(_ layer: CAShapeLayer, to path: CGPath, from: CGPath? = nil, soft: Bool) {
@@ -835,8 +836,8 @@ final class IslandView: NSView {
     /// The state in words, right-aligned against the pill's end.
     private func renderStatus(_ d: Display, left: CGFloat, midY: CGFloat, on: Bool) {
         let text = d.labelEN          // English, like the "Thinking" badge
-        let tw = textWidth(text, Self.statusFont) + 2
-        let frame = CGRect(x: left, y: midY - 8.5, width: tw, height: 17)
+        let tw = textWidth(text, statusFont) + 2
+        let frame = CGRect(x: left, y: midY - 8.5 * shape.k, width: tw, height: 17 * shape.k)
         let h = d.accent.usingColorSpace(.sRGB) ?? d.accent
         let hot = NSColor(srgbRed: h.redComponent + (1 - h.redComponent) * 0.55,
                           green: h.greenComponent + (1 - h.greenComponent) * 0.55,
@@ -937,7 +938,7 @@ final class IslandView: NSView {
         }
         if !bubbleExists { hoverOnBubble = false }
         syncFocus()
-        let gap: CGFloat = 6
+        let gap: CGFloat = 6 * shape.k
         let bRect = CGRect(x: anchor + gap, y: pillTop - h, width: h, height: h)
 
         // Where the card grows from. One session: the pill itself expands, as
