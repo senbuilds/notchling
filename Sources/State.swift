@@ -220,6 +220,10 @@ final class Monitor {
         case "working":               return 5 * 60
         case "tool":                  return 30 * 60   // long builds / downloads
         case "permission":            return 15 * 60
+        // PreCompact with no PostCompact (a failed or interrupted compaction)
+        // otherwise sat on the island for the 6 h default. Compaction takes a
+        // minute or two, and the transcript's mtime still counts as a heartbeat.
+        case "compacting":            return 10 * 60
         default:                      return 6 * 3600
         }
     }

@@ -124,5 +124,5 @@ struct Config {
 }
 
 enum Version {
-    static let string = "2.2.1"
+    static let string = "2.2.2"
 }
