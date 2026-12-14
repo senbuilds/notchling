@@ -47,9 +47,13 @@ final class GrokSource {
 
     private let window: TimeInterval = 30 * 60   // only conversations touched this recently
     /// After the bot's last output: replying for `replying`, then still
-    /// working (bots often say "on it" and go quiet for minutes) until `quiet`.
+    /// working until `quiet`. The cache never says a turn is over, so this is
+    /// a trade-off, set from real conversations: within one turn, 80 % of the
+    /// pauses between the bot's outputs are under 48 s and 85 % under 84 s.
+    /// 60 s ends a finished turn a minute after its last word (180 s left it
+    /// "working" for three); a longer pause just shows as a new activity.
     private let replying: TimeInterval = 20
-    private let quiet: TimeInterval = 180
+    private let quiet: TimeInterval = 60
 
     // MARK: - Files
 
